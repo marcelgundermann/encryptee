@@ -1,7 +1,10 @@
 import type { JobFile, JobSnapshot } from '@encryptee/engine';
 import { formatBytes, formatDuration, strings } from '#/strings.ts';
+import { fileOutcome, finishedHeadline, listedFiles } from './outcome.ts';
+import { jobProgress, stepLine } from './progress.ts';
 import { rowKey } from './row-key.ts';
-import { BigButton, Card, Headline, Hint, OutlineButton, shownFiles, StepHeading } from './ui.tsx';
+import { shownFiles } from './shown-files.ts';
+import { BigButton, Card, Headline, Hint, OutlineButton, StepHeading } from './ui.tsx';
 
 /** A running job as one giant number; afterwards, what happened to each file. */
 export function JobScreen({
@@ -21,16 +24,7 @@ export function JobScreen({
 }
 
 function Running({ snapshot, onCancel }: { snapshot: JobSnapshot; onCancel: () => void }) {
-	const { workDone, workTotal } = snapshot;
-	const fraction = workTotal === 0 ? 0 : workDone / workTotal;
-	const percent = Math.floor(100 * fraction);
-
-	const current =
-		snapshot.files.find((file) => file.status === 'checking' || file.status === 'running') ??
-		snapshot.files[0]!;
-
-	const seconds = (snapshot.updatedAt - snapshot.startedAt) / 1000;
-	const rate = seconds > 1 && workDone > 0 ? workDone / seconds : null;
+	const { fraction, percent, current, rate } = jobProgress(snapshot);
 	const count = snapshot.files.length;
 	const step = stepLine(snapshot, current);
 
@@ -65,8 +59,8 @@ function Running({ snapshot, onCancel }: { snapshot: JobSnapshot; onCancel: () =
 				</span>
 				{rate && (
 					<span>
-						{strings.job.rate(formatBytes(rate))} ·{' '}
-						{strings.job.left(formatDuration((workTotal - workDone) / rate))}
+						{strings.job.rate(formatBytes(rate.perSecond))} ·{' '}
+						{strings.job.left(formatDuration(rate.secondsLeft))}
 					</span>
 				)}
 			</div>
@@ -75,41 +69,6 @@ function Running({ snapshot, onCancel }: { snapshot: JobSnapshot; onCancel: () =
 			</OutlineButton>
 		</div>
 	);
-}
-
-/**
- * The step `current` is on, where a job has two, and how far that step has got
- * through the job's files, in their real sizes.
- */
-function stepLine(snapshot: JobSnapshot, current: JobFile): string {
-	const { bytesDone, bytesTotal } = snapshot;
-
-	const bytes =
-		bytesDone === 0 ? null : strings.job.of(formatBytes(bytesDone), formatBytes(bytesTotal));
-
-	const step =
-		current.status === 'checking'
-			? strings.job.checking
-			: current.status === 'running' && snapshot.checksFirst
-				? strings.job.decrypting
-				: null;
-
-	if (!step) return bytes ?? strings.job.preparing;
-
-	return bytes ? `${step} ${bytes}` : step;
-}
-
-/** What the job came to, for its headline: cancelled, or how many of its files are done. */
-function finishedHeadline(snapshot: JobSnapshot, done: number): string {
-	const total = snapshot.files.length;
-
-	if (snapshot.status === 'cancelled') return strings.failed.cancelled;
-
-	if (done === total) return strings.done[snapshot.mode](total);
-
-	if (done > 0) return strings.done.partial[snapshot.mode](done, total);
-
-	return strings.failed[snapshot.mode];
 }
 
 function Finished({ snapshot, onReset }: { snapshot: JobSnapshot; onReset: () => void }) {
@@ -172,11 +131,9 @@ function Finished({ snapshot, onReset }: { snapshot: JobSnapshot; onReset: () =>
 	);
 }
 
-const order = { failed: 0, cancelled: 1, checking: 1, running: 1, waiting: 1, done: 2 } as const;
-
 /** What happened to each file, failures first, so they're never behind the "and N more" line. */
 function JobFileLines({ files }: { files: readonly JobFile[] }) {
-	const listed = files.toSorted((a, b) => order[a.status] - order[b.status]);
+	const listed = listedFiles(files);
 	const shown = shownFiles(listed);
 
 	return (
@@ -187,11 +144,7 @@ function JobFileLines({ files }: { files: readonly JobFile[] }) {
 						{file.outputName}
 					</span>
 					<span className={file.status === 'failed' ? 'text-danger' : 'text-muted'}>
-						{file.status === 'done'
-							? strings.done.file
-							: file.status === 'failed'
-								? strings.errors[file.error.code]
-								: strings.failed.cancelled}
+						{fileOutcome(file)}
 					</span>
 				</li>
 			))}

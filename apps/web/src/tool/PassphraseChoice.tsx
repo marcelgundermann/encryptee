@@ -11,8 +11,7 @@ export interface PassphraseChoice {
 
 /**
  * A generated passphrase by default (shown in full, so it can be written
- * down), or the user's own, typed twice. Its fields' ids start with `id`;
- * the e2e tests use them.
+ * down), or the user's own, typed twice. Its fields' ids start with `id`.
  */
 export function usePassphraseChoice(id: string): PassphraseChoice {
 	const [generated, setGenerated] = useState(generatePassphrase);

@@ -7,6 +7,7 @@ import {
 } from '@encryptee/engine';
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'react';
 import { errorMessage, strings } from '#/strings.ts';
+import { decryptCredentials } from './decrypt-credentials.ts';
 import { Warnings } from './Warnings.tsx';
 import {
 	Arrow,
@@ -43,14 +44,7 @@ export function DecryptCard(props: {
 	const keyFile = useKeyFile('decrypt', edited);
 	const passphraseInput = useRef<HTMLInputElement>(null);
 
-	const credentials: DecryptCredentials | null =
-		props.unlock === 'passphrase'
-			? passphrase
-				? { kind: 'passphrase', passphrase }
-				: null
-			: keyFile.picked?.keys
-				? { kind: 'private-keys', privateKeys: keyFile.picked.keys.privateKeys }
-				: null;
+	const credentials = decryptCredentials(props.unlock, passphrase, keyFile.picked?.keys ?? null);
 
 	const start = async (handle: CheckedCredentials) => {
 		try {

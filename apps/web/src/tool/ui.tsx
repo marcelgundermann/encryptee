@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { formatBytes, strings } from '#/strings.ts';
 import { rowKey } from './row-key.ts';
+import { shownFiles } from './shown-files.ts';
 
 /*
  * Building blocks of the "Drop" design (variant A of the prototypes):
@@ -75,13 +76,6 @@ export function Headline({ children, tone }: { children: ReactNode; tone?: 'erro
 			{children}
 		</StepHeading>
 	);
-}
-
-const SHOWN_FILES = 5;
-
-/** The files a list shows before "and N more"; one more is shown rather than "and 1 more file". */
-export function shownFiles<T>(files: readonly T[]) {
-	return files.length > SHOWN_FILES + 1 ? files.slice(0, SHOWN_FILES) : files;
 }
 
 /** The first few files, then a count, so a big selection never pushes the button away. */
