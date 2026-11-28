@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import headers from '../public/_headers?raw';
 
 /**
@@ -36,29 +36,38 @@ function cspDirectives(): Map<string, string[]> {
 	);
 }
 
-test('the CSP requires Trusted Types for scripts', () => {
-	expect(cspDirectives().get('require-trusted-types-for')).toEqual(["'script'"]);
+describe('the CSP every page gets', () => {
+	test('the CSP requires Trusted Types for scripts', () => {
+		expect(cspDirectives().get('require-trusted-types-for')).toEqual(["'script'"]);
+	});
+
+	test('the CSP allows exactly the policies trusted-types.ts creates', () => {
+		const allowed = cspDirectives()
+			.get('trusted-types')
+			?.filter((value) => !value.startsWith("'"));
+
+		expect(allowed).toEqual([...policies.keys()]);
+	});
 });
 
-test('the CSP allows exactly the policies trusted-types.ts creates', () => {
-	const allowed = cspDirectives()
-		.get('trusted-types')
-		?.filter((value) => !value.startsWith("'"));
+describe('the default policy', () => {
+	test.each([
+		['/assets/coordinator.worker.js', 'https://encryptee.io/assets/coordinator.worker.js'],
+		['sw.js', 'https://encryptee.io/sw.js'],
+		['https://encryptee.io/assets/crypto.worker.js', 'https://encryptee.io/assets/crypto.worker.js']
+	])(
+		'the default policy lets a same-origin script URL through, made absolute: %s',
+		(input, url) => {
+			expect(policies.get('default')?.createScriptURL(input)).toBe(url);
+		}
+	);
 
-	expect(allowed).toEqual([...policies.keys()]);
+	test.each(['https://cdn.example/worker.js', '//cdn.example/worker.js', 'data:text/javascript,1'])(
+		'the default policy rejects a script URL from anywhere else: %s',
+		(input) => {
+			expect(() => policies.get('default')?.createScriptURL(input)).toThrow(
+				new TypeError(`blocked script URL: ${input}`)
+			);
+		}
+	);
 });
-
-test.each([
-	['/assets/coordinator.worker.js', 'https://encryptee.io/assets/coordinator.worker.js'],
-	['sw.js', 'https://encryptee.io/sw.js'],
-	['https://encryptee.io/assets/crypto.worker.js', 'https://encryptee.io/assets/crypto.worker.js']
-])('the default policy lets a same-origin script URL through, made absolute: %s', (input, url) => {
-	expect(policies.get('default')?.createScriptURL(input)).toBe(url);
-});
-
-test.each(['https://cdn.example/worker.js', '//cdn.example/worker.js', 'data:text/javascript,1'])(
-	'the default policy rejects a script URL from anywhere else: %s',
-	(input) => {
-		expect(() => policies.get('default')?.createScriptURL(input)).toThrow(TypeError);
-	}
-);
