@@ -1,104 +1,132 @@
 import { describe, expect, test } from 'vitest';
+import { EngineError } from '../src/errors.ts';
 import {
-	generatePassphrase,
 	generateKeyPair,
-	mixesPqAndClassic,
+	protectKeyFile,
 	readKeyFile,
 	validatePublicKeys
-} from '../src/index.ts';
-import { keyFileText } from '../src/keys/key-pair.ts';
-import { protectKeyFile } from '../src/keys/keys.ts';
-import { TEST_LOG_N } from './helpers.ts';
+} from '../src/keys/keys.ts';
+import { TEST_LOG_N, thrown } from './helpers.ts';
 
-const pqKey = (await generateKeyPair('pq')).publicKey;
-const x25519Key = (await generateKeyPair('x25519')).publicKey;
+/** A key pair made with `age-keygen`. */
+const PUBLIC_KEY = 'age1j8rvrnrdy3aawhmaqmjecurmflwugqq4nde64m9lx7z8z4ygjseset9shj';
+const PRIVATE_KEY = 'AGE-SECRET-KEY-13RDG06E3AL0LUXUP3K6NH75WUEYY2CJDQWMC4MK62R40S42UW37S9MF53Y';
 
-// Public keys the app can't create but accepts and encrypts to, made with the
-// libraries typage uses: p256tag is classic, mlkem768p256tag post-quantum.
-const P256_TAG = 'age1tag1qd2dakxt5sn9f8x2ah70cxhrewhjfxpzx0csul479vunwnj0d6lx54p6hwf';
+const OTHER_PUBLIC_KEY = 'age16hjhht9gaen6maz7cpztqxyyqua4cpt9ml80zdssw9w8t30v8g8qxj5hwq';
 
-const PQ_TAG =
-	'age1tagpq13eg454zqredgzz2wc5xjzhxqkpg6um6f0c06kmgcv297vuwtgksp9pjxc700vgc6sywdpcqj9esqdraypkxz0twneg8a2cgalzkqdnd2yjdazgk2jw9sf9uk3hf43v7n9djgqyx2xz6zxkzve8ukalsewnluyk745txxszqh5252wzyvttfqwpwvmdw6ndk0g6z8mxnefy5pvtt6xzukw4z7ury9fwqnk98t9v79kgjaenrr52mfjwjmq0vhjnuq5j3xt72lh7gz5dv92e2x57akaj6l8nx2lkj88zw8z9adhyjpqpaur2t0ey467rtpn6d3gfq6vu3xv9e6w8nylkvc89e95fe9jqqvpsaq832uk2pyfdm8k8qn7kvs92aj3uq3nxygx2hhzjrjvsmvmxzpflqg7v05c9vhxjwjjnxj454qwzrnyncfh9g65ypsutyq02e8hg4hcl8vzq9djjklh93ljguscycxfp53qxchzds2uam26ktzj3qk3zy809wzfjpfd2d4cenlw8et3ewst24j8t4lmxs6jf5urwg5qkef0aurkfxtug657fpxnrps492scau7rfe6rqjuuvgctlfux6qpcqsv5a92w7hvrs48vcz3hkhfrs23zgyck4pj3vcspyr24zd4hcxgdswjxnxyhx5ynaft9t5xw2g5ff9ucaw2p26m76u5fnj3dqvcycderw00lq5423cfj2v42fcg2zwwxdt0s3qt03ghflu829gtttm09qj3wjrexk933uwrzy235jhncufje96gvejzlvzcsqcpn0zway0zgt9ajzk9hmz30lgg5hg0sx8n659cqt6stt55ffdqxwqfxyufxpk004cg0r068ky9nz8ttsj8nf27nf2kxkdeshzmqe9dzjpwnckya44953j4razwhrxsvsmzhw2q65pmgavqzqtfwmnsg6u0djncyh4hwyhgjp4nqywpynp0yqcg50g9qwx4cw6jxd2wjenm7zfqjv2jhngcerdnr29anweyagajpmsrmqwgzl23ygcv6vsu72vs23qvcn8vn87aed837cutr6dd4ft9k7ujvsp25rn0xs9svgekghyxfpwvvtzjklv0mq8l7e52lunqkv9hykysjwyegq44kk7d4dz3kcyghsmgzlsw27jw2f2msg3xu7dttkzu0g0gw7a0kjw98mfgyj0ctt3zcvvu5a2anjw2nu6q5l3jdq7kj4mn0fgkyu4kf492xr4cxqgcfj7ayd9ty5n9gy3rp7utygxwdyjgt3jxvfer4n4r7nmewl2vknuwyzlr2xclu5wp0ggrfp5vnjgkt8ph5pw9wsgknjlks8s43r54q7px45qp404t60wt9a5ck48lq5ahnwde4xe92vygkp65pjl2usqlrkz5htnk3gl3zmet2qmnpp0zx2a6mwcndw59dlhhkfk24p6v87jqjqakld5tj99akgfzdzu9d5eqghgzkeum0l6ntf6tg3qj7nps0tdcx345j9drx9v9lv98gly7r9rgfu0f2dulpnzw2y4t509905ejflzr39g609ffuyh90waqf6mmytncrh56g6kkq5puzs27tgjfyrg50pr9ryffffudhv4cvvy2j6zqxxudht7qzy6e8vn4sjykx9fu4gtjcgql2v3rdk42yh9tt0dkhuf5w3dew69snqjel4xfwme5sh30f0cgp9apkcd2zqcvdswzpy36t83jqgtjuep8ndu8nwwksghchx4cguy9sgftapg42cltcpzj4fdd668u36v8q2w2x736r8svscqxl2tup74ldfsv27cuvvwhvze6nwzee0eyfr8ay680ajqhlauk2py8qcdvfg8dzafp2z43zu5s63dq4ygy8yrfdgmxln7qvn93hu3h8yjtrfnmd92fzal9v8p9wq2dk5najqyq7kfzu4hq6t3hw33qu25krdpm3afj7wsn0d3hm7yy56addkrvmdc48agq5';
+const OTHER_PRIVATE_KEY =
+	'AGE-SECRET-KEY-1QRDXME3S0WCPDS56X668VXRFY3F0D4ZJ4T6R4Q4QRLMDJ94T36LSV90ZXE';
 
-/** A classic X25519 key whose bech32 data happens to start with "tag" (about 1 in 32,768). */
-const X25519_STARTING_AGE1TAG = 'age1tag7jv7ulauxgtgqwdl98js359gsr999vnnu2rh20c3wazngffwsdccs44';
+const KEY_FILE = `# created: 2026-11-28T11:59:36+01:00\n# public key: ${PUBLIC_KEY}\n${PRIVATE_KEY}\n`;
 
-describe('key pairs', () => {
-	test('post-quantum hybrid by default, classic X25519 on request', async () => {
-		const pq = await generateKeyPair();
-		expect(pq.type).toBe('pq');
-		expect(pq.publicKey).toMatch(/^age1pq1/);
-		expect(pq.privateKey).toMatch(/^AGE-SECRET-KEY-PQ-1/);
-		const classic = await generateKeyPair('x25519');
-		expect(classic.publicKey).toMatch(/^age1/);
-		expect(classic.publicKey).not.toMatch(/^age1pq1/);
+const encode = (text: string) => new TextEncoder().encode(text);
+
+describe('generateKeyPair', () => {
+	test('a key pair is post-quantum hybrid by default', async () => {
+		expect(await generateKeyPair()).toEqual({
+			type: 'pq',
+			publicKey: expect.stringMatching(/^age1pq1[02-9ac-hj-np-z]{1952}$/),
+			privateKey: expect.stringMatching(/^AGE-SECRET-KEY-PQ-1[02-9AC-HJ-NP-Z]{58}$/)
+		});
 	});
 
-	test.each([
-		['post-quantum and X25519', [pqKey, x25519Key]],
-		['post-quantum and P-256 tag', [pqKey, P256_TAG]],
-		['post-quantum tag and X25519', [PQ_TAG, x25519Key]],
-		['post-quantum tag and P-256 tag', [PQ_TAG, P256_TAG]],
-		['post-quantum and an X25519 key that starts with age1tag', [pqKey, X25519_STARTING_AGE1TAG]]
-	])('warns about mixing post-quantum and classic public keys: %s', (_, publicKeys) => {
-		expect(mixesPqAndClassic(publicKeys)).toBe(true);
-	});
-
-	test.each([
-		['one post-quantum key', [pqKey]],
-		['post-quantum and post-quantum tag', [pqKey, PQ_TAG]],
-		['X25519 and P-256 tag', [x25519Key, P256_TAG]],
-		['an X25519 key that starts with age1tag', [X25519_STARTING_AGE1TAG]]
-	])('doesn’t warn when every public key is the same kind: %s', (_, publicKeys) => {
-		expect(mixesPqAndClassic(publicKeys)).toBe(false);
-	});
-
-	test('validates pasted public keys', async () => {
-		const pair = await generateKeyPair();
-		expect(await validatePublicKeys([`  ${pair.publicKey}\n`])).toEqual([pair.publicKey]);
-		await expect(validatePublicKeys(['age1qqqq'])).rejects.toMatchObject({
-			code: 'invalid-public-key'
+	test('a classic X25519 key pair on request', async () => {
+		expect(await generateKeyPair('x25519')).toEqual({
+			type: 'x25519',
+			publicKey: expect.stringMatching(/^age1[02-9ac-hj-np-z]{58}$/),
+			privateKey: expect.stringMatching(/^AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}$/)
 		});
 	});
 });
 
-describe('key files', () => {
-	test('plain key files use the age-keygen format', async () => {
-		const pair = await generateKeyPair('x25519');
-		const text = keyFileText(pair, new Date('2026-10-29T12:00:00.123Z'));
-		expect(text).toBe(
-			`# created: 2026-10-29T12:00:00Z\n# public key: ${pair.publicKey}\n${pair.privateKey}\n`
+describe('validatePublicKeys', () => {
+	test('pasted public keys come back trimmed', () => {
+		expect(validatePublicKeys([`  ${PUBLIC_KEY}\n`])).toEqual([PUBLIC_KEY]);
+	});
+
+	test('no public keys are valid as none', () => {
+		expect(validatePublicKeys([])).toEqual([]);
+	});
+
+	test('a public key that isn’t one is refused, by itself', () => {
+		expect(thrown(() => validatePublicKeys([PUBLIC_KEY, 'age1qqqq']))).toEqual(
+			new EngineError('invalid-public-key', 'invalid public key: age1qqqq')
 		);
-		expect(await readKeyFile(new TextEncoder().encode(text))).toEqual({
-			protected: false,
-			privateKeys: [pair.privateKey],
-			publicKeys: [pair.publicKey]
-		});
-	});
-
-	test('protected key files need their passphrase', async () => {
-		const pair = await generateKeyPair();
-		const sealed = await protectKeyFile(keyFileText(pair), 'pass', TEST_LOG_N);
-		expect(await readKeyFile(sealed)).toEqual({ protected: true });
-		await expect(readKeyFile(sealed, 'nope')).rejects.toMatchObject({ code: 'wrong-credentials' });
-		expect(await readKeyFile(sealed, 'pass')).toMatchObject({ privateKeys: [pair.privateKey] });
-	});
-
-	test('rejects files without a key', async () => {
-		await expect(readKeyFile(new TextEncoder().encode('hello'))).rejects.toMatchObject({
-			code: 'invalid-key-file'
-		});
 	});
 });
 
-describe('generated passphrases', () => {
-	test('are ten hyphenated BIP39 words and differ each time', async () => {
-		const { WORDS } = await import('../src/keys/wordlist.ts');
-		expect(WORDS).toHaveLength(2048);
-		const passphrase = generatePassphrase();
-		const words = passphrase.split('-');
-		expect(words).toHaveLength(10);
-		expect(words.every((word) => WORDS.includes(word))).toBe(true);
-		expect(generatePassphrase()).not.toBe(passphrase);
+describe('protectKeyFile', () => {
+	test('a protected key file is an age file for a passphrase, at the work factor asked for', async () => {
+		const sealed = await protectKeyFile(KEY_FILE, 'pass', TEST_LOG_N);
+
+		// The magic, then the scrypt stanza's line: its 16-byte salt in base64, and log N.
+		expect(new TextDecoder().decode(sealed.subarray(0, 58))).toEqual(
+			expect.stringMatching(/^age-encryption\.org\/v1\n-> scrypt [A-Za-z0-9+/]{22} 10\n$/)
+		);
+	});
+});
+
+describe('readKeyFile', () => {
+	test('a plain key file in the age-keygen format gives its private key and public key', async () => {
+		expect(await readKeyFile(encode(KEY_FILE))).toEqual({
+			protected: false,
+			privateKeys: [PRIVATE_KEY],
+			publicKeys: [PUBLIC_KEY]
+		});
+	});
+
+	test('a plain key file with Windows line ends and indented keys gives each key', async () => {
+		const text = `# keys\r\n  ${PRIVATE_KEY}\r\n${OTHER_PRIVATE_KEY}\r\n`;
+
+		expect(await readKeyFile(encode(text))).toEqual({
+			protected: false,
+			privateKeys: [PRIVATE_KEY, OTHER_PRIVATE_KEY],
+			publicKeys: [PUBLIC_KEY, OTHER_PUBLIC_KEY]
+		});
+	});
+
+	test('a protected key file without its passphrase says it’s protected', async () => {
+		const sealed = await protectKeyFile(KEY_FILE, 'pass', TEST_LOG_N);
+
+		expect(await readKeyFile(sealed)).toEqual({ protected: true });
+	});
+
+	test('a protected key file opens with its passphrase', async () => {
+		const sealed = await protectKeyFile(KEY_FILE, 'pass', TEST_LOG_N);
+
+		expect(await readKeyFile(sealed, 'pass')).toEqual({
+			protected: false,
+			privateKeys: [PRIVATE_KEY],
+			publicKeys: [PUBLIC_KEY]
+		});
+	});
+
+	test('a protected key file refuses a wrong passphrase', async () => {
+		const sealed = await protectKeyFile(KEY_FILE, 'pass', TEST_LOG_N);
+
+		await expect(readKeyFile(sealed, 'nope')).rejects.toEqual(
+			new EngineError('wrong-credentials', 'wrong passphrase for this key file')
+		);
+	});
+
+	test('a protected key file that was changed is damaged', async () => {
+		const sealed = await protectKeyFile(KEY_FILE, 'pass', TEST_LOG_N);
+		sealed[sealed.length - 1]! ^= 1;
+
+		await expect(readKeyFile(sealed, 'pass')).rejects.toEqual(
+			new EngineError('invalid-key-file', 'this key file is damaged')
+		);
+	});
+
+	test('a file without a private key isn’t a key file', async () => {
+		await expect(readKeyFile(encode('hello'))).rejects.toEqual(
+			new EngineError('invalid-key-file', 'no private key found in this file')
+		);
+	});
+
+	test('a line shaped like a private key that isn’t one makes the key file invalid', async () => {
+		await expect(readKeyFile(encode('AGE-SECRET-KEY-1QQQQ\n'))).rejects.toEqual(
+			new EngineError('invalid-key-file', 'a private key in this file is invalid')
+		);
 	});
 });

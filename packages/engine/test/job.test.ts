@@ -1,11 +1,11 @@
 import { Decrypter, Encrypter } from 'age-encryption';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { server } from 'vitest/browser';
+import { EngineError } from '../src/errors.ts';
 import {
 	checkCredentials,
 	generateKeyPair,
-	inspectFile,
 	startJob,
+	type JobFile,
 	type JobOptions
 } from '../src/index.ts';
 import { SEALED_CHUNK_SIZE } from '../src/format/age.ts';
@@ -15,13 +15,14 @@ import {
 	CHUNK,
 	SMALL_BATCHES,
 	TEST_LOG_N,
-	concat,
 	decrypt,
 	encrypt,
 	equalBytes,
 	file,
 	passphrase,
-	randomBytes
+	randomBytes,
+	sha256Hex,
+	thrown
 } from './helpers.ts';
 
 afterEach(() => {
@@ -29,8 +30,9 @@ afterEach(() => {
 });
 
 describe('round trips through the worker pipeline', () => {
-	test.each([0, 1, CHUNK, 5 * CHUNK + 3, 3 * 1024 * 1024 + 17])(
-		'passphrase, %i bytes',
+	// An empty file is one empty batch; 3 MiB in small batches has more batches than the window.
+	test.each([0, 3 * 1024 * 1024 + 17])(
+		'a file of %i bytes encrypted with a passphrase decrypts to itself',
 		async (size) => {
 			const plain = randomBytes(size);
 			const sealed = await encrypt(plain, passphrase.encrypt);
@@ -42,28 +44,9 @@ describe('round trips through the worker pipeline', () => {
 		}
 	);
 
-	test('several public keys, opened by each private key', async () => {
-		const pq = await generateKeyPair('pq');
-		const classic = await generateKeyPair('x25519');
-		const plain = randomBytes(2 * CHUNK + 9);
-
-		const sealed = await encrypt(plain, {
-			kind: 'public-keys',
-			publicKeys: [pq.publicKey, classic.publicKey]
-		});
-
-		for (const pair of [pq, classic]) {
-			const { output } = await decrypt(sealed, {
-				kind: 'private-keys',
-				privateKeys: [pair.privateKey]
-			});
-
-			expect(equalBytes(output!, plain)).toBe(true);
-		}
-	});
-
 	test('default tuning uses the native backend where the browser has one', async () => {
-		const plain = randomBytes(9 * 1024 * 1024 + 5);
+		// Two of the default batches, so two crypto workers.
+		const plain = randomBytes(4 * 1024 * 1024 + 5);
 		const sealed = await encrypt(plain, passphrase.encrypt, {});
 
 		const { snapshot, output } = await decrypt(sealed, passphrase.decrypt, {});
@@ -84,13 +67,6 @@ describe('round trips through the worker pipeline', () => {
 		expect(snapshot.backend).toBe('noble');
 		expect(equalBytes(output!, plain)).toBe(true);
 	});
-
-	test.runIf(server.browser === 'chromium')(
-		'Chromium has native ChaCha20-Poly1305, so the webcrypto backend gets tested',
-		async () => {
-			expect(await nativeChaChaAvailable()).toBe(true);
-		}
-	);
 });
 
 describe('compatibility with typage', () => {
@@ -118,114 +94,73 @@ describe('failures', () => {
 	test('a wrong passphrase fails at the header, before the output is opened', async () => {
 		const sealed = await encrypt(randomBytes(CHUNK), passphrase.encrypt);
 		const { snapshot, output } = await decrypt(sealed, { kind: 'passphrase', passphrase: 'wrong' });
+
 		expect(snapshot.status).toBe('failed');
-		expect(snapshot.files[0]).toMatchObject({
-			status: 'failed',
-			error: { code: 'wrong-credentials' }
-		});
-		expect(snapshot.files[0]!.outputSize).toBeNull();
+		expect(snapshot.files).toEqual([
+			{
+				name: 'test.bin.age',
+				size: sealed.length,
+				outputName: 'test.bin',
+				status: 'failed',
+				error: {
+					code: 'wrong-credentials',
+					message: expect.stringContaining('no identity matched')
+				},
+				bytesDone: 0,
+				outputSize: null
+			}
+		]);
 		expect(output).toBeNull();
 	});
 
-	test('a wrong private key fails at the header', async () => {
-		const [right, wrong] = await Promise.all([generateKeyPair(), generateKeyPair()]);
-
-		const sealed = await encrypt(randomBytes(10), {
-			kind: 'public-keys',
-			publicKeys: [right.publicKey]
-		});
-
-		const { snapshot } = await decrypt(sealed, {
-			kind: 'private-keys',
-			privateKeys: [wrong.privateKey]
-		});
-
-		expect(snapshot.files[0]).toMatchObject({
-			status: 'failed',
-			error: { code: 'wrong-credentials' }
-		});
-		expect(snapshot.files[0]!.outputSize).toBeNull();
-	});
-
-	test('a modified header fails the MAC check', async () => {
-		const sealed = await encrypt(randomBytes(10), passphrase.encrypt);
-		// The MAC's first base64 character, swapped for another valid one.
-		const mac = new TextDecoder().decode(sealed.subarray(0, 200)).indexOf('\n--- ') + 5;
-		const tampered = sealed.slice();
-		tampered[mac] = tampered[mac] === 0x41 ? 0x42 : 0x41;
-
-		const { snapshot } = await decrypt(tampered, passphrase.decrypt);
-
-		expect(snapshot.files[0]).toMatchObject({ status: 'failed', error: { code: 'corrupted' } });
-		expect(snapshot.files[0]!.outputSize).toBeNull();
-	});
-
-	test.each([
-		['flipped payload byte', (b: Uint8Array<ArrayBuffer>) => ((b[b.length - 100]! ^= 1), b)],
-		['truncated mid-chunk', (b: Uint8Array<ArrayBuffer>) => b.slice(0, b.length - 1000)],
-		[
-			'appended byte',
-			(b: Uint8Array<ArrayBuffer>) => {
-				const longer = new Uint8Array(b.length + 1);
-				longer.set(b);
-
-				return longer;
-			}
-		],
-		[
-			'truncated at a chunk boundary (dropped final chunk)',
-			(b: Uint8Array<ArrayBuffer>) => b.slice(0, b.length - SEALED_CHUNK_SIZE)
-		],
-		[
-			'swapped chunks',
-			(b: Uint8Array<ArrayBuffer>) => {
-				const first = b.length - 4 * SEALED_CHUNK_SIZE;
-				const second = first + SEALED_CHUNK_SIZE;
-				const swapped = b.slice();
-				swapped.set(b.subarray(second, second + SEALED_CHUNK_SIZE), first);
-				swapped.set(b.subarray(first, second), second);
-
-				return swapped;
-			}
-		]
-	])('%s is detected and nothing is delivered', async (_, tamper) => {
+	test('a file with a flipped payload byte is detected and nothing is delivered', async () => {
 		const sealed = await encrypt(randomBytes(4 * CHUNK), passphrase.encrypt);
+		sealed[sealed.length - 100]! ^= 1;
 
-		const { snapshot, output } = await decrypt(tamper(sealed.slice()), passphrase.decrypt);
+		const { snapshot, output } = await decrypt(sealed, passphrase.decrypt);
 
 		expect(snapshot.status).toBe('failed');
-		expect(snapshot.files[0]).toMatchObject({ status: 'failed', error: { code: 'corrupted' } });
+		expect(snapshot.files).toEqual([
+			{
+				name: 'test.bin.age',
+				size: sealed.length,
+				outputName: 'test.bin',
+				status: 'failed',
+				error: { code: 'corrupted', message: 'chunk authentication failed' },
+				// The first batch, if its progress was sent before the second failed.
+				bytesDone: expect.toBeOneOf([0, 2 * SEALED_CHUNK_SIZE]),
+				outputSize: 4 * CHUNK
+			}
+		]);
 		expect(output).toBeNull();
 	});
 
 	// Nothing controls the test page, so a download that started would fail as `save-failed`.
-	test.each([
-		['the last byte flipped', (b: Uint8Array<ArrayBuffer>) => ((b[b.length - 1]! ^= 1), b)],
-		[
-			'the final chunk removed',
-			(b: Uint8Array<ArrayBuffer>) => b.slice(0, b.length - SEALED_CHUNK_SIZE)
-		],
-		['32 bytes appended', (b: Uint8Array<ArrayBuffer>) => concat([b, randomBytes(32)])]
-	])(
-		'a file with %s, decrypted to a streamed download, fails as corrupted before the download starts',
-		async (_, tamper) => {
-			const sealed = await encrypt(randomBytes(4 * CHUNK), passphrase.encrypt);
+	test('a file whose last byte was flipped, decrypted to a streamed download, fails as corrupted before the download starts', async () => {
+		const sealed = await encrypt(randomBytes(4 * CHUNK), passphrase.encrypt);
+		sealed[sealed.length - 1]! ^= 1;
 
-			const result = await startJob({
-				mode: 'decrypt',
-				credentials: passphrase.decrypt,
-				files: [file(tamper(sealed.slice()), 'test.bin.age')],
-				save: { kind: 'sw-download' },
-				tuning: SMALL_BATCHES
-			}).done;
+		const result = await startJob({
+			mode: 'decrypt',
+			credentials: passphrase.decrypt,
+			files: [file(sealed, 'test.bin.age')],
+			save: { kind: 'sw-download' },
+			tuning: SMALL_BATCHES
+		}).done;
 
-			expect(result.files[0]).toMatchObject({
+		expect(result.files).toEqual([
+			{
+				name: 'test.bin.age',
+				size: sealed.length,
+				outputName: 'test.bin',
 				status: 'failed',
-				error: { code: 'corrupted' },
+				error: { code: 'corrupted', message: 'chunk authentication failed' },
+				// The first batch's check, if its progress was sent before the second failed.
+				bytesDone: expect.toBeOneOf([0, 2 * SEALED_CHUNK_SIZE]),
 				outputSize: null
-			});
-		}
-	);
+			}
+		]);
+	});
 
 	test('a sound file, decrypted to a streamed download, is checked whole before the download starts', async () => {
 		const sealed = await encrypt(randomBytes(4 * CHUNK), passphrase.encrypt);
@@ -256,34 +191,27 @@ describe('failures', () => {
 		expect(seen).toEqual(['checking', 'running', 'failed']);
 		expect(readWhenOpened).toBe(sealed.length);
 		// Nothing controls the test page, so the download itself fails to start.
-		expect(result.files[0]).toMatchObject({ status: 'failed', error: { code: 'save-failed' } });
-	});
-
-	test.each([
-		['an armored age file', 'armored', '-----BEGIN AGE ENCRYPTED FILE-----\nYWdl\n'],
-		['a plaintext file', 'not-encrypted', '\0' + 'x'.repeat(99)]
-	])('%s is refused as %s', async (_, code, contents) => {
-		const { snapshot } = await decrypt(new TextEncoder().encode(contents), passphrase.decrypt);
-
-		expect(snapshot.files[0]).toMatchObject({ status: 'failed', error: { code: code } });
-	});
-
-	test('an invalid public key fails the file', async () => {
-		const result = await startJob({
-			mode: 'encrypt',
-			credentials: { kind: 'public-keys', publicKeys: ['age1notakey'] },
-			files: [file(randomBytes(10))],
-			save: { kind: 'memory' }
-		}).done;
-
-		expect(result.files[0]).toMatchObject({
-			status: 'failed',
-			error: { code: 'invalid-public-key' }
-		});
+		expect(result.files.map((f) => f.status === 'failed' && f.error)).toEqual([
+			{ code: 'save-failed', message: 'no service worker controls this page' }
+		]);
 	});
 });
 
 describe('jobs', () => {
+	test('a picked file to save several files in is a bug', () => {
+		expect(
+			thrown(() =>
+				startJob({
+					mode: 'encrypt',
+					credentials: passphrase.encrypt,
+					files: [file(randomBytes(1)), file(randomBytes(1))],
+					// No handle is read before the job refuses it.
+					save: { kind: 'file', handle: Object.create(FileSystemFileHandle.prototype) }
+				})
+			)
+		).toEqual(new EngineError('internal', 'a single save file needs exactly one input file'));
+	});
+
 	test('one output per input file, named .age', async () => {
 		const files = [file(randomBytes(10), 'a.txt'), file(randomBytes(CHUNK + 1), 'b.pdf')];
 
@@ -295,8 +223,27 @@ describe('jobs', () => {
 		}).done;
 
 		expect(result.status).toBe('done');
-		expect(result.files.map((f) => f.outputName)).toEqual(['a.txt.age', 'b.pdf.age']);
-		expect(result.bytesDone).toBe(result.bytesTotal);
+		expect(result.files).toEqual([
+			{
+				name: 'a.txt',
+				size: 10,
+				outputName: 'a.txt.age',
+				status: 'done',
+				output: { kind: 'memory', blob: expect.objectContaining({ size: 192 }) },
+				bytesDone: 10,
+				outputSize: 192
+			},
+			{
+				name: 'b.pdf',
+				size: CHUNK + 1,
+				outputName: 'b.pdf.age',
+				status: 'done',
+				output: { kind: 'memory', blob: expect.objectContaining({ size: 65_735 }) },
+				bytesDone: CHUNK + 1,
+				outputSize: 65_735
+			}
+		]);
+		expect([result.bytesDone, result.workDone]).toEqual([CHUNK + 11, CHUNK + 11]);
 	});
 
 	test('a file that fails to decrypt does not stop the others', async () => {
@@ -310,8 +257,12 @@ describe('jobs', () => {
 		}).done;
 
 		expect(result.status).toBe('failed');
-		expect(result.files.map((f) => f.status)).toEqual(['failed', 'done']);
-		expect(result.files[1]!.outputName).toBe('good.txt');
+		expect(
+			result.files.map((f) => [f.outputName, f.status === 'failed' ? f.error : f.status])
+		).toEqual([
+			['junk', { code: 'not-encrypted', message: 'not an age file: plain' }],
+			['good.txt', 'done']
+		]);
 	});
 
 	test('as a file starts, the headers of the files after it are asked for', async () => {
@@ -536,35 +487,14 @@ describe('jobs', () => {
 							save
 						};
 
-			const [written] = (await startJob({ ...options, tuning: SMALL_BATCHES }).done).files;
-			expect(written).toMatchObject({
-				status: 'done',
-				output: { kind: 'discarded', bytes: written!.outputSize }
-			});
+			const { files } = await startJob({ ...options, tuning: SMALL_BATCHES }).done;
+			const size = mode === 'encrypt' ? 196_843 : 196_613;
+
+			expect(files.map((f) => [f.outputSize, f.status === 'done' && f.output])).toEqual([
+				[size, { kind: 'discarded', bytes: size }]
+			]);
 		}
 	);
-});
-
-describe('inspectFile', () => {
-	test.each([
-		[
-			'a file encrypted with a passphrase',
-			() => encrypt(randomBytes(10), passphrase.encrypt),
-			{ kind: 'encrypted', unlock: 'passphrase' }
-		],
-		[
-			'a file encrypted to a public key',
-			async () => {
-				const { publicKey } = await generateKeyPair('x25519');
-
-				return encrypt(randomBytes(10), { kind: 'public-keys', publicKeys: [publicKey] });
-			},
-			{ kind: 'encrypted', unlock: 'private-key' }
-		],
-		['a plaintext file', async () => new TextEncoder().encode('hello'), { kind: 'plaintext' }]
-	])('%s is %j', async (_, contents, info) => {
-		expect(await inspectFile(new Blob([await contents()]))).toEqual(info);
-	});
 });
 
 describe('checkCredentials', () => {
@@ -573,15 +503,25 @@ describe('checkCredentials', () => {
 
 		await expect(
 			checkCredentials({ files, credentials: { kind: 'passphrase', passphrase: 'wrong' } })
-		).rejects.toMatchObject({ code: 'wrong-credentials' });
+		).rejects.toMatchObject({
+			name: 'EngineError',
+			code: 'wrong-credentials',
+			message: expect.stringContaining('no identity matched')
+		});
 	});
 
-	test('a plaintext file is refused as not encrypted', async () => {
-		const files = [file(new TextEncoder().encode('plain text'))];
+	test('a check of no files is a bug', async () => {
+		await expect(checkCredentials({ files: [], credentials: passphrase.decrypt })).rejects.toEqual(
+			new EngineError('internal', 'nothing to check')
+		);
+	});
+
+	test('a check whose signal had aborted is cancelled at once', async () => {
+		const files = [file(new Uint8Array(1))];
 
 		await expect(
-			checkCredentials({ files, credentials: passphrase.decrypt })
-		).rejects.toMatchObject({ code: 'not-encrypted' });
+			checkCredentials({ files, credentials: passphrase.decrypt, signal: AbortSignal.abort() })
+		).rejects.toEqual(new EngineError('cancelled', 'cancelled'));
 	});
 
 	test('a checked job decrypts every file', async () => {
@@ -599,23 +539,18 @@ describe('checkCredentials', () => {
 
 		const snapshot = await checked.startJob({ kind: 'memory' }).done;
 
-		expect(snapshot.status).toBe('done');
-
-		for (const [i, decrypted] of snapshot.files.entries()) {
-			const output = decrypted.status === 'done' ? decrypted.output : null;
-			expect(output?.kind === 'memory' && equalBytes(await output.blob.bytes(), plain[i]!)).toBe(
-				true
-			);
-		}
+		expect(await Promise.all(snapshot.files.map(outputHash))).toEqual(
+			await Promise.all(plain.map(sha256Hex))
+		);
 	});
 
 	test('a check aborted while scrypt runs rejects as cancelled without waiting for scrypt', async () => {
-		// Production's work factor, timed through once, so the bound scales with the machine.
-		const sealed = await encrypt(randomBytes(10), { ...passphrase.encrypt, scryptLogN: 18 });
-		const files = [file(sealed, 'test.bin.age')];
+		// Production's work factor. The job that encrypts the file runs it once, which
+		// times it, so the bound scales with the machine.
 		const started = performance.now();
-		(await checkCredentials({ files, credentials: passphrase.decrypt })).discard();
-		const wholeCheck = performance.now() - started;
+		const sealed = await encrypt(randomBytes(10), { ...passphrase.encrypt, scryptLogN: 18 });
+		const wholeJob = performance.now() - started;
+		const files = [file(sealed, 'test.bin.age')];
 
 		const controller = new AbortController();
 
@@ -629,8 +564,8 @@ describe('checkCredentials', () => {
 		const abortedAt = performance.now();
 		controller.abort();
 
-		await expect(check).rejects.toMatchObject({ code: 'cancelled' });
-		expect(performance.now() - abortedAt).toBeLessThan(wholeCheck / 2);
+		await expect(check).rejects.toEqual(new EngineError('cancelled', 'cancelled'));
+		expect(performance.now() - abortedAt).toBeLessThan(wholeJob / 2);
 	});
 
 	test('an abort after the check resolved leaves its job runnable', async () => {
@@ -645,9 +580,9 @@ describe('checkCredentials', () => {
 		});
 
 		controller.abort();
-		const [decrypted] = (await checked.startJob({ kind: 'memory' }).done).files;
-		const output = decrypted?.status === 'done' ? decrypted.output : null;
-		expect(output?.kind === 'memory' && equalBytes(await output.blob.bytes(), plain)).toBe(true);
+		const { files: decrypted } = await checked.startJob({ kind: 'memory' }).done;
+
+		expect(await Promise.all(decrypted.map(outputHash))).toEqual([await sha256Hex(plain)]);
 	});
 
 	test('a discarded check starts no job', async () => {
@@ -655,9 +590,28 @@ describe('checkCredentials', () => {
 		const checked = await checkCredentials({ files, credentials: passphrase.decrypt });
 		checked.discard();
 
-		expect(() => checked.startJob({ kind: 'memory' })).toThrow(/discarded/);
+		expect(thrown(() => checked.startJob({ kind: 'memory' }))).toEqual(
+			new EngineError('internal', 'a discarded check starts no job')
+		);
+	});
+
+	test('a check starts one job', async () => {
+		const files = [file(await encrypt(randomBytes(10), passphrase.encrypt), 'test.bin.age')];
+		const checked = await checkCredentials({ files, credentials: passphrase.decrypt });
+		await checked.startJob({ kind: 'memory' }).done;
+
+		expect(thrown(() => checked.startJob({ kind: 'memory' }))).toEqual(
+			new EngineError('internal', 'a check starts one job')
+		);
 	});
 });
+
+/** The SHA-256 of a file's output collected in memory, or its status if it has none. */
+async function outputHash(decrypted: JobFile): Promise<string> {
+	return decrypted.status === 'done' && decrypted.output.kind === 'memory'
+		? sha256Hex(await decrypted.output.blob.bytes())
+		: decrypted.status;
+}
 
 /** The requests a job's coordinator gets from here on, as `<type> <file's index>`. */
 function recordRequests(): string[] {

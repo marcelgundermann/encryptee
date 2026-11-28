@@ -117,3 +117,16 @@ export async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string>
 
 	return digest.toHex();
 }
+
+/** What `run` throws; the test fails if it throws nothing, or something that isn't an error. */
+export function thrown(run: () => void): Error {
+	try {
+		run();
+	} catch (error) {
+		if (error instanceof Error) return error;
+
+		throw new Error(`threw ${String(error)}`, { cause: error });
+	}
+
+	throw new Error('threw nothing');
+}

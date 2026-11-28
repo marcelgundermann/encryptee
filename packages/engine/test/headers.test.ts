@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
+import { EngineError } from '../src/errors.ts';
 import { HeaderPool } from '../src/workers/headers.ts';
 import type { HeaderRequest, HeaderResponse, Prepared } from '../src/workers/protocol.ts';
 import { passphrase } from './helpers.ts';
@@ -17,52 +18,100 @@ const prepared: Prepared = {
 	outputSize: 0
 };
 
-/** A pool of `count` header workers that answer only when told to, and the requests each got. */
+/** A pool of `count` header workers that answer only when told to. */
 function pool(count: number) {
 	const channels = Array.from({ length: count }, () => new MessageChannel());
-	const received: HeaderRequest[][] = channels.map(() => []);
+	const arrivals: Array<{ worker: number; request: HeaderRequest }> = [];
+	let waiting: (() => void) | null = null;
 
-	for (const [i, { port2 }] of channels.entries())
-		port2.onmessage = ({ data }: MessageEvent<HeaderRequest>) => received[i]!.push(data);
+	for (const [worker, { port2 }] of channels.entries()) {
+		port2.onmessage = ({ data }: MessageEvent<HeaderRequest>) => {
+			arrivals.push({ worker, request: data });
+			waiting?.();
+		};
+	}
 
 	const headers = new HeaderPool(channels.map(({ port1 }) => port1));
 
 	return {
-		received,
 		prepare: () =>
 			headers.prepare(
 				{ mode: 'encrypt', credentials: passphrase.encrypt },
 				{ kind: 'synthetic', size: 0 },
 				1
 			),
+		/** The next request a worker gets, and which worker it went to. */
+		async next() {
+			while (arrivals.length === 0) await new Promise<void>((resolve) => (waiting = resolve));
+
+			return arrivals.shift()!;
+		},
 		answer(worker: number, response: HeaderResponse) {
 			channels[worker]!.port2.postMessage(response);
 		}
 	};
 }
 
-test('headers are shared between the workers, each going to the least busy', async () => {
-	const { received, prepare, answer } = pool(2);
-	const first = prepare();
-	void prepare();
-	await expect.poll(() => received.map((requests) => requests.length)).toEqual([1, 1]);
+describe('HeaderPool', () => {
+	describe('prepare', () => {
+		test('two headers asked for at once go to two workers', async () => {
+			const { prepare, next } = pool(2);
+			void prepare();
+			void prepare();
 
-	answer(0, { type: 'prepared', request: received[0]![0]!.request, prepared });
-	expect(await first).toEqual(prepared);
+			expect([(await next()).worker, (await next()).worker]).toEqual([0, 1]);
+		});
 
-	void prepare();
-	await expect.poll(() => received.map((requests) => requests.length)).toEqual([2, 1]);
-});
+		test('a header goes to the worker that has answered, which is the least busy', async () => {
+			const { prepare, next, answer } = pool(2);
+			const first = prepare();
+			void prepare();
+			const { request } = await next();
+			await next();
+			answer(0, { type: 'prepared', request: request.request, prepared });
+			await first;
+			void prepare();
 
-test('a header that can’t be prepared rejects with its worker’s error', async () => {
-	const { received, prepare, answer } = pool(1);
-	const header = prepare();
-	await expect.poll(() => received[0]!.length).toBe(1);
+			expect((await next()).worker).toBe(0);
+		});
 
-	answer(0, {
-		type: 'failed',
-		request: received[0]![0]!.request,
-		error: { code: 'wrong-credentials', message: 'no identity matched' }
+		test('a header resolves with what its worker prepared', async () => {
+			const { prepare, next, answer } = pool(1);
+			const header = prepare();
+			const { request } = await next();
+			answer(0, { type: 'prepared', request: request.request, prepared });
+
+			expect(await header).toEqual(prepared);
+		});
+
+		test('a header that can’t be prepared rejects with its worker’s error', async () => {
+			const { prepare, next, answer } = pool(1);
+			const header = prepare();
+			const { request } = await next();
+
+			answer(0, {
+				type: 'failed',
+				request: request.request,
+				error: { code: 'wrong-credentials', message: 'no identity matched' }
+			});
+
+			await expect(header).rejects.toEqual(
+				new EngineError('wrong-credentials', 'no identity matched')
+			);
+		});
+
+		test('an answer to a request nobody made is ignored', async () => {
+			const { prepare, next, answer } = pool(1);
+			const header = prepare();
+			const { request } = await next();
+			answer(0, {
+				type: 'prepared',
+				request: request.request + 1,
+				prepared: { ...prepared, outputSize: 1 }
+			});
+			answer(0, { type: 'prepared', request: request.request, prepared });
+
+			expect(await header).toEqual(prepared);
+		});
 	});
-	await expect(header).rejects.toMatchObject({ code: 'wrong-credentials' });
 });
