@@ -67,3 +67,17 @@ export function saveError(cause: unknown): SerializedError {
 export function deserializeError(error: SerializedError): EngineError {
 	return new EngineError(error.code, error.message);
 }
+
+/** Per-file failures after which the remaining files are still worth trying. */
+const FILE_LOCAL_ERRORS = new Set<EngineErrorCode>([
+	'wrong-credentials',
+	'not-encrypted',
+	'armored',
+	'corrupted',
+	'read-failed'
+]);
+
+/** Whether a job goes on to its next file after one failed with `code`, or was cancelled. */
+export function afterFileFailure(code: EngineErrorCode): 'next' | 'stop' {
+	return code === 'cancelled' || !FILE_LOCAL_ERRORS.has(code) ? 'stop' : 'next';
+}
