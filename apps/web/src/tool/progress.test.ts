@@ -105,51 +105,43 @@ describe('jobProgress', () => {
 	});
 });
 
+/** A decrypt job over the same files that checks each before its output opens. */
+const checkedJob: JobSnapshot = { ...job, mode: 'decrypt', checksFirst: true, workTotal: 6000 };
+
 describe('stepLine', () => {
-	test.each<{ name: string; snapshot: JobSnapshot; current: JobFile; line: string }>([
-		{
-			name: 'a job that hasn’t read anything',
-			snapshot: job,
-			current: waiting,
-			line: 'Preparing…'
-		},
+	test.each<{ name: string; snapshot: JobSnapshot; line: string }>([
+		{ name: 'a job that hasn’t read anything', snapshot: job, line: 'Preparing…' },
 		{
 			name: 'a job that has read some',
-			snapshot: { ...job, bytesDone: 1000 },
-			current: running,
+			snapshot: { ...job, files: [running, waiting, waiting], bytesDone: 1000 },
 			line: '1.0 KB of 3.0 KB'
 		},
 		{
 			name: 'a file running in a job that doesn’t check first',
-			snapshot: job,
-			current: running,
+			snapshot: { ...job, files: [running, waiting, waiting] },
 			line: 'Preparing…'
 		},
 		{
 			name: 'a file checked before anything is read',
-			snapshot: { ...job, checksFirst: true },
-			current: checking,
+			snapshot: { ...checkedJob, files: [checking, waiting, waiting] },
 			line: 'Checking the file…'
 		},
 		{
 			name: 'a file being checked',
-			snapshot: { ...job, checksFirst: true, bytesDone: 1000 },
-			current: checking,
+			snapshot: { ...checkedJob, files: [checking, waiting, waiting], bytesDone: 1000 },
 			line: 'Checking the file… 1.0 KB of 3.0 KB'
 		},
 		{
 			name: 'a checked file decrypted before anything is read',
-			snapshot: { ...job, checksFirst: true },
-			current: running,
+			snapshot: { ...checkedJob, files: [running, waiting, waiting] },
 			line: 'Decrypting…'
 		},
 		{
 			name: 'a checked file being decrypted',
-			snapshot: { ...job, checksFirst: true, bytesDone: 2000 },
-			current: running,
+			snapshot: { ...checkedJob, files: [done, running, waiting], bytesDone: 2000 },
 			line: 'Decrypting… 2.0 KB of 3.0 KB'
 		}
-	])('$name reads $line', ({ snapshot, current, line }) => {
-		expect(stepLine(snapshot, current)).toBe(line);
+	])('$name reads $line', ({ snapshot, line }) => {
+		expect(stepLine(snapshot)).toBe(line);
 	});
 });

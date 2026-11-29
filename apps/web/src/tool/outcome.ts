@@ -2,8 +2,9 @@ import type { JobFile, JobSnapshot } from '@encryptee/engine';
 import { strings } from '#/strings.ts';
 
 /** What the job came to, for its headline: cancelled, or how many of its files are done. */
-export function finishedHeadline(snapshot: JobSnapshot, done: number): string {
+export function finishedHeadline(snapshot: JobSnapshot): string {
 	const total = snapshot.files.length;
+	const done = snapshot.files.filter((file) => file.status === 'done').length;
 
 	if (snapshot.status === 'cancelled') return strings.failed.cancelled;
 

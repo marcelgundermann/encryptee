@@ -26,7 +26,7 @@ export function JobScreen({
 function Running({ snapshot, onCancel }: { snapshot: JobSnapshot; onCancel: () => void }) {
 	const { fraction, percent, current, rate } = jobProgress(snapshot);
 	const count = snapshot.files.length;
-	const step = stepLine(snapshot, current);
+	const step = stepLine(snapshot);
 
 	// No live region: at ~10 updates a second it would talk over everything.
 	// The progress bar carries the numbers for anyone who asks.
@@ -95,7 +95,7 @@ function Finished({ snapshot, onReset }: { snapshot: JobSnapshot; onReset: () =>
 			)}
 			<div className={ok ? 'mt-6' : ''}>
 				<Headline tone={snapshot.status === 'failed' ? 'error' : undefined}>
-					{finishedHeadline(snapshot, done.length)}
+					{finishedHeadline(snapshot)}
 				</Headline>
 			</div>
 			{snapshot.status === 'cancelled' && done.length === 0 && (

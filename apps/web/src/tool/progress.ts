@@ -15,10 +15,7 @@ export function jobProgress(snapshot: JobSnapshot): Progress {
 	const fraction = workTotal === 0 ? 0 : workDone / workTotal;
 	const percent = Math.floor(100 * fraction);
 
-	const current =
-		snapshot.files.find((file) => file.status === 'checking' || file.status === 'running') ??
-		snapshot.files[0]!;
-
+	const current = currentFile(snapshot);
 	const seconds = (snapshot.updatedAt - snapshot.startedAt) / 1000;
 	const perSecond = seconds > 1 && workDone > 0 ? workDone / seconds : null;
 
@@ -30,12 +27,21 @@ export function jobProgress(snapshot: JobSnapshot): Progress {
 	};
 }
 
+/** The file a running job is on: the one checked or run, else its first. */
+function currentFile(snapshot: JobSnapshot): JobFile {
+	return (
+		snapshot.files.find((file) => file.status === 'checking' || file.status === 'running') ??
+		snapshot.files[0]!
+	);
+}
+
 /**
- * The step `current` is on, where a job has two, and how far that step has got
- * through the job's files, in their real sizes.
+ * The step the job's current file is on, where a job has two, and how far that
+ * step has got through the job's files, in their real sizes.
  */
-export function stepLine(snapshot: JobSnapshot, current: JobFile): string {
+export function stepLine(snapshot: JobSnapshot): string {
 	const { bytesDone, bytesTotal } = snapshot;
+	const current = currentFile(snapshot);
 
 	const bytes =
 		bytesDone === 0 ? null : strings.job.of(formatBytes(bytesDone), formatBytes(bytesTotal));

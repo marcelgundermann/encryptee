@@ -43,40 +43,44 @@ const job: JobSnapshot = {
 };
 
 describe('finishedHeadline', () => {
-	test.each<{ name: string; snapshot: JobSnapshot; doneFiles: number; headline: string }>([
-		{ name: 'every file done', snapshot: job, doneFiles: 3, headline: '3 files decrypted.' },
+	test.each<{ name: string; snapshot: JobSnapshot; headline: string }>([
+		{ name: 'every file done', snapshot: job, headline: '3 files decrypted.' },
 		{
 			name: 'every file of an encrypt job done',
 			snapshot: { ...job, mode: 'encrypt' },
-			doneFiles: 3,
 			headline: '3 files encrypted.'
 		},
 		{
-			name: 'some files done',
-			snapshot: { ...job, status: 'failed' },
-			doneFiles: 1,
+			name: 'some files done before a failure stopped it',
+			snapshot: { ...job, status: 'failed', files: [done('a'), failed('b'), cancelled('c')] },
 			headline: '1 of 3 files decrypted.'
 		},
 		{
 			name: 'no file done',
-			snapshot: { ...job, status: 'failed' },
-			doneFiles: 0,
+			snapshot: { ...job, status: 'failed', files: [failed('a'), failed('b'), failed('c')] },
 			headline: 'Couldn’t decrypt.'
 		},
 		{
 			name: 'no file of an encrypt job done',
-			snapshot: { ...job, mode: 'encrypt', status: 'failed' },
-			doneFiles: 0,
+			snapshot: {
+				...job,
+				mode: 'encrypt',
+				status: 'failed',
+				files: [failed('a'), failed('b'), failed('c')]
+			},
 			headline: 'Couldn’t encrypt.'
 		},
 		{
-			name: 'every file done, but cancelled',
-			snapshot: { ...job, status: 'cancelled' },
-			doneFiles: 3,
+			name: 'some files done, then cancelled',
+			snapshot: {
+				...job,
+				status: 'cancelled',
+				files: [done('a'), cancelled('b'), cancelled('c')]
+			},
 			headline: 'Cancelled.'
 		}
-	])('a job with $name reads $headline', ({ snapshot, doneFiles, headline }) => {
-		expect(finishedHeadline(snapshot, doneFiles)).toBe(headline);
+	])('a job with $name reads $headline', ({ snapshot, headline }) => {
+		expect(finishedHeadline(snapshot)).toBe(headline);
 	});
 });
 
