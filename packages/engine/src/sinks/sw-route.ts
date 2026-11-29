@@ -21,6 +21,9 @@ interface PendingDownload {
 	port: MessagePort;
 }
 
+/** How long a fetch waits for its download to be announced. */
+const ANNOUNCE_MS = 5000;
+
 const downloads = new Map<string, PendingDownload>();
 const arrivals = new Map<string, () => void>();
 
@@ -43,11 +46,18 @@ export function handleDownloadMessage(event: {
 	return true;
 }
 
-/** Returns true if the fetch was for the download route and has been answered. */
-export function handleDownloadFetch(event: {
-	readonly request: Request;
-	respondWith(response: Promise<Response> | Response): void;
-}): boolean {
+/**
+ * Returns true if the fetch was for the download route and has been answered.
+ * A fetch that comes before its download is announced waits `announceWithin`
+ * ms for it, then is answered as not found.
+ */
+export function handleDownloadFetch(
+	event: {
+		readonly request: Request;
+		respondWith(response: Promise<Response> | Response): void;
+	},
+	announceWithin = ANNOUNCE_MS
+): boolean {
 	const url = new URL(event.request.url);
 
 	if (url.origin !== location.origin || !url.pathname.startsWith(DOWNLOAD_ROUTE)) return false;
@@ -64,7 +74,7 @@ export function handleDownloadFetch(event: {
 				const timer = setTimeout(() => {
 					arrivals.delete(id);
 					resolve(new Response('Download not found', { status: 404 }));
-				}, 5000);
+				}, announceWithin);
 
 				arrivals.set(id, () => {
 					clearTimeout(timer);

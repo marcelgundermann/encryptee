@@ -34,17 +34,23 @@ export function detectCapabilities(): Capabilities {
  * itself: its user agent, its touch points and, in Chromium, its client hints.
  */
 export function deviceOf(
-	ua: string,
+	userAgent: string,
 	maxTouchPoints: number,
-	brands: Navigator['userAgentData']
+	userAgentData: Navigator['userAgentData']
 ): Pick<Capabilities, 'browser' | 'ios' | 'mobile'> {
-	const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
+	const ios =
+		/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
 
 	let browser: BrowserFamily = 'other';
 
-	if (ios || (/Safari\//.test(ua) && !/Chrome|Chromium|Edg\//.test(ua))) browser = 'safari';
-	else if (/Firefox\//.test(ua)) browser = 'firefox';
-	else if (brands?.brands.some((b) => b.brand === 'Chromium')) browser = 'chromium';
+	if (ios || (/Safari\//.test(userAgent) && !/Chrome|Chromium|Edg\//.test(userAgent)))
+		browser = 'safari';
+	else if (/Firefox\//.test(userAgent)) browser = 'firefox';
+	else if (userAgentData?.brands.some((b) => b.brand === 'Chromium')) browser = 'chromium';
 
-	return { browser, ios, mobile: brands?.mobile ?? (ios || /Android|Mobi/.test(ua)) };
+	return {
+		browser,
+		ios,
+		mobile: userAgentData?.mobile ?? (ios || /Android|Mobi/.test(userAgent))
+	};
 }

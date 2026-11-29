@@ -77,7 +77,7 @@ const FILE_LOCAL_ERRORS = new Set<EngineErrorCode>([
 	'read-failed'
 ]);
 
-/** Whether a job goes on to its next file after one failed with `code`, or was cancelled. */
+/** Whether a job goes on to its next file after one failed with `code`; a cancel stops it. */
 export function afterFileFailure(code: EngineErrorCode): 'next' | 'stop' {
-	return code === 'cancelled' || !FILE_LOCAL_ERRORS.has(code) ? 'stop' : 'next';
+	return FILE_LOCAL_ERRORS.has(code) ? 'next' : 'stop';
 }
