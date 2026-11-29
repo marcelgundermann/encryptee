@@ -30,16 +30,44 @@ export function canEncrypt(
 		: publicKeys.length > 0 || draft.trim() !== '';
 }
 
-/** Encrypt, pressed: for public keys, the paste field's text is checked first. */
-export function startAttempt(method: Method, draft: string): Attempt {
-	return { status: 'starting', pasted: method === 'public-keys' ? draft : '' };
-}
+export type AttemptEvent =
+	/** The method switched: the attempt belonged to the one left behind. */
+	| { type: 'switched' }
+	/** The paste field's text changed. */
+	| { type: 'edited' }
+	/** Add or Enter. */
+	| { type: 'add'; pasted: string }
+	/** Encrypt: for public keys, the paste field's text is checked first. */
+	| { type: 'encrypt'; method: Method; draft: string }
+	/** Every key in the pasted text is valid. */
+	| { type: 'checked' }
+	/** The pasted text isn't valid. */
+	| { type: 'refused'; message: string }
+	/** The job started, or no save location was chosen. */
+	| { type: 'started' }
+	/** Choosing the save location or starting the job failed. */
+	| { type: 'failed'; message: string };
 
-/**
- * The attempt once the paste field's text changes. New text leaves behind a
- * check of the old and the error about it; a job that failed to start keeps
- * its error.
- */
-export function afterEdit(current: Attempt): Attempt {
-	return current.status === 'failed' && current.kind === 'job' ? current : IDLE;
+/** The only way the encrypt card's attempt changes. */
+export function nextAttempt(attempt: Attempt, event: AttemptEvent): Attempt {
+	switch (event.type) {
+		case 'switched':
+		case 'started':
+			return IDLE;
+		case 'edited':
+			// New text leaves behind a check of the old and the error about it; a job
+			// that failed to start keeps its error.
+			return attempt.status === 'failed' && attempt.kind === 'job' ? attempt : IDLE;
+		case 'add':
+			return { status: 'adding', pasted: event.pasted };
+		case 'encrypt':
+			return { status: 'starting', pasted: event.method === 'public-keys' ? event.draft : '' };
+		case 'checked':
+			// Added keys are done with; Encrypt goes on to the save location.
+			return attempt.status === 'adding' ? IDLE : attempt;
+		case 'refused':
+			return { status: 'failed', kind: 'paste', message: event.message };
+		case 'failed':
+			return { status: 'failed', kind: 'job', message: event.message };
+	}
 }

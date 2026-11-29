@@ -4,18 +4,13 @@ import {
 	startJob,
 	validatePublicKeys,
 	whereToSave,
+	type EncryptCredentials,
 	type Job
 } from '@encryptee/engine';
-import { useEffect, useEffectEvent, useState, type SubmitEvent } from 'react';
+import { useEffect, useEffectEvent, useReducer, useState, type SubmitEvent } from 'react';
 import { errorMessage, strings } from '#/strings.ts';
-import {
-	afterEdit,
-	canEncrypt,
-	IDLE,
-	startAttempt,
-	type Attempt,
-	type Method
-} from './encrypt-attempt.ts';
+import { canEncrypt, IDLE, nextAttempt, type Method } from './encrypt-attempt.ts';
+import { encryptCredentials } from './encrypt-credentials.ts';
 import { usePassphraseChoice } from './PassphraseChoice.tsx';
 import { pastedKeys, shortKey, withKeys } from './pasted-keys.ts';
 import { Warnings } from './Warnings.tsx';
@@ -47,7 +42,7 @@ export function EncryptCard(props: {
 	const { passphrase, field: passphraseField } = usePassphraseChoice('encrypt');
 	const [publicKeys, setPublicKeys] = useState<string[]>([]);
 	const [draft, setDraft] = useState('');
-	const [attempt, setAttempt] = useState<Attempt>(IDLE);
+	const [attempt, dispatch] = useReducer(nextAttempt, IDLE);
 
 	const ready = canEncrypt(method, passphrase, publicKeys, draft);
 
@@ -57,7 +52,7 @@ export function EncryptCard(props: {
 	// Every field keeps what's in it; the attempt belonged to the method left behind.
 	const chooseMethod = (next: Method) => {
 		setMethod(next);
-		setAttempt(IDLE);
+		dispatch({ type: 'switched' });
 	};
 
 	const addKeys = (keys: string[]) => {
@@ -75,7 +70,7 @@ export function EncryptCard(props: {
 
 	// Only the paste field's check, one worker round trip, comes before
 	// chooseSaveLocation: the save picker needs the click's user activation.
-	const start = async (keys: string[], signal: AbortSignal) => {
+	const start = async (credentials: EncryptCredentials, signal: AbortSignal) => {
 		try {
 			const choice = await chooseSaveLocation('encrypt', props.files);
 
@@ -83,23 +78,13 @@ export function EncryptCard(props: {
 
 			if (choice.location) {
 				props.onStart(
-					startJob({
-						mode: 'encrypt',
-						files: props.files,
-						save: choice.location,
-						credentials:
-							method === 'passphrase'
-								? { kind: 'passphrase', passphrase: passphrase! }
-								: { kind: 'public-keys', publicKeys: keys }
-					})
+					startJob({ mode: 'encrypt', files: props.files, save: choice.location, credentials })
 				);
 			}
 
-			setAttempt(IDLE);
+			dispatch({ type: 'started' });
 		} catch (cause) {
-			if (!signal.aborted) {
-				setAttempt({ status: 'failed', kind: 'job', message: errorMessage(cause) });
-			}
+			if (!signal.aborted) dispatch({ type: 'failed', message: errorMessage(cause) });
 		}
 	};
 
@@ -109,14 +94,18 @@ export function EncryptCard(props: {
 			if (signal.aborted) return;
 
 			if (keys.length > 0) addKeys(keys);
+			dispatch({ type: 'checked' });
 
-			if (status === 'adding') setAttempt(IDLE);
-			else void start(withKeys(publicKeys, keys), signal);
+			if (status === 'adding') return;
+			const credentials = encryptCredentials(method, passphrase, withKeys(publicKeys, keys));
+
+			// Encrypt can be pressed only once there's a passphrase, so there is one here.
+			if (credentials) void start(credentials, signal);
 		}
 	);
 
 	const refused = useEffectEvent((cause: unknown) => {
-		setAttempt({ status: 'failed', kind: 'paste', message: errorMessage(cause) });
+		dispatch({ type: 'refused', message: errorMessage(cause) });
 	});
 
 	// The attempt owns what it's waiting for: once it's left behind, the
@@ -139,8 +128,10 @@ export function EncryptCard(props: {
 
 	const submit = (event: SubmitEvent) => {
 		event.preventDefault();
-		setAttempt(startAttempt(method, draft));
+		dispatch({ type: 'encrypt', method, draft });
 	};
+
+	const add = () => dispatch({ type: 'add', pasted: draft });
 
 	return (
 		<Card>
@@ -204,7 +195,7 @@ export function EncryptCard(props: {
 								'aria-describedby': pasteError === null ? undefined : 'encrypt-paste-error',
 								onChange: (e) => {
 									setDraft(e.target.value);
-									setAttempt(afterEdit);
+									dispatch({ type: 'edited' });
 								},
 								onPaste: (e) => {
 									if (draft.trim() === '') void addPasted(e.clipboardData.getData('text'));
@@ -212,15 +203,11 @@ export function EncryptCard(props: {
 								onKeyDown: (e) => {
 									if (e.key === 'Enter') {
 										e.preventDefault();
-										setAttempt({ status: 'adding', pasted: draft });
+										add();
 									}
 								}
 							}}
-							action={
-								<TextButton onClick={() => setAttempt({ status: 'adding', pasted: draft })}>
-									{strings.encrypt.addKey}
-								</TextButton>
-							}
+							action={<TextButton onClick={add}>{strings.encrypt.addKey}</TextButton>}
 						/>
 						{pasteError !== null && (
 							<Hint id="encrypt-paste-error" tone="error">

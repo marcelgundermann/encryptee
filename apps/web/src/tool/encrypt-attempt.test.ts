@@ -1,12 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import {
-	afterEdit,
-	canEncrypt,
-	IDLE,
-	startAttempt,
-	type Attempt,
-	type Method
-} from './encrypt-attempt.ts';
+import { canEncrypt, IDLE, nextAttempt, type Attempt, type Method } from './encrypt-attempt.ts';
 
 const KEY = 'age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p';
 
@@ -38,32 +31,80 @@ describe('canEncrypt', () => {
 	});
 });
 
-describe('startAttempt', () => {
+const adding: Attempt = { status: 'adding', pasted: KEY };
+const starting: Attempt = { status: 'starting', pasted: KEY };
+
+const pasteFailed: Attempt = {
+	status: 'failed',
+	kind: 'paste',
+	message: 'That isn’t a valid public key.'
+};
+
+const jobFailed: Attempt = { status: 'failed', kind: 'job', message: 'Saving failed.' };
+
+describe('nextAttempt', () => {
+	test('Add checks the paste field’s text', () => {
+		expect(nextAttempt(IDLE, { type: 'add', pasted: KEY })).toEqual({
+			status: 'adding',
+			pasted: KEY
+		});
+	});
+
 	test('Encrypt for public keys checks the paste field’s text', () => {
-		expect(startAttempt('public-keys', KEY)).toEqual({ status: 'starting', pasted: KEY });
+		expect(nextAttempt(IDLE, { type: 'encrypt', method: 'public-keys', draft: KEY })).toEqual({
+			status: 'starting',
+			pasted: KEY
+		});
 	});
 
 	test('Encrypt with a passphrase leaves the paste field out', () => {
-		expect(startAttempt('passphrase', KEY)).toEqual({ status: 'starting', pasted: '' });
+		expect(nextAttempt(IDLE, { type: 'encrypt', method: 'passphrase', draft: KEY })).toEqual({
+			status: 'starting',
+			pasted: ''
+		});
 	});
-});
 
-describe('afterEdit', () => {
+	test('keys added once they’re all valid leave nothing going on', () => {
+		expect(nextAttempt(adding, { type: 'checked' })).toEqual(IDLE);
+	});
+
+	test('an Encrypt whose keys are all valid goes on starting', () => {
+		expect(nextAttempt(starting, { type: 'checked' })).toEqual(starting);
+	});
+
+	test('pasted text that isn’t valid is an error about it', () => {
+		expect(
+			nextAttempt(adding, { type: 'refused', message: 'That isn’t a valid public key.' })
+		).toEqual(pasteFailed);
+	});
+
+	test('a job started leaves nothing going on', () => {
+		expect(nextAttempt(starting, { type: 'started' })).toEqual(IDLE);
+	});
+
+	test('a job that failed to start is an error about it', () => {
+		expect(nextAttempt(starting, { type: 'failed', message: 'Saving failed.' })).toEqual(jobFailed);
+	});
+
+	test.each<[string, Attempt]>([
+		['a check of the keys being added', adding],
+		['an Encrypt still checking the keys', starting],
+		['an error about the pasted text', pasteFailed],
+		['an error from starting the job', jobFailed]
+	])('switching the method leaves behind %s', (_, attempt) => {
+		expect(nextAttempt(attempt, { type: 'switched' })).toEqual(IDLE);
+	});
+
 	test.each<[string, Attempt]>([
 		['nothing going on', IDLE],
-		['a check of the keys being added', { status: 'adding', pasted: 'age1…' }],
-		['an Encrypt still checking the keys', { status: 'starting', pasted: 'age1…' }],
-		[
-			'an error about the pasted text',
-			{ status: 'failed', kind: 'paste', message: 'That isn’t a valid public key.' }
-		]
+		['a check of the keys being added', adding],
+		['an Encrypt still checking the keys', starting],
+		['an error about the pasted text', pasteFailed]
 	])('editing the paste field leaves behind %s', (_, attempt) => {
-		expect(afterEdit(attempt)).toEqual({ status: 'idle' });
+		expect(nextAttempt(attempt, { type: 'edited' })).toEqual(IDLE);
 	});
 
 	test('editing the paste field leaves an error from starting the job up', () => {
-		const failed: Attempt = { status: 'failed', kind: 'job', message: 'Saving failed.' };
-
-		expect(afterEdit(failed)).toEqual({ status: 'failed', kind: 'job', message: 'Saving failed.' });
+		expect(nextAttempt(jobFailed, { type: 'edited' })).toEqual(jobFailed);
 	});
 });
