@@ -3,10 +3,12 @@ import {
 	chooseSaveLocation,
 	type CheckedCredentials,
 	type DecryptCredentials,
+	type DecryptsWith,
 	type Job
 } from '@encryptee/engine';
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'react';
 import { errorMessage, strings } from '#/strings.ts';
+import { decryptCredentials } from './decrypt-credentials.ts';
 import { Warnings } from './Warnings.tsx';
 import {
 	Arrow,
@@ -32,7 +34,7 @@ type Check =
 
 export function DecryptCard(props: {
 	files: File[];
-	unlock: 'passphrase' | 'private-key';
+	decryptsWith: DecryptsWith;
 	onStart: (job: Job) => void;
 	onBack: () => void;
 }) {
@@ -43,14 +45,11 @@ export function DecryptCard(props: {
 	const keyFile = useKeyFile('decrypt', edited);
 	const passphraseInput = useRef<HTMLInputElement>(null);
 
-	const credentials: DecryptCredentials | null =
-		props.unlock === 'passphrase'
-			? passphrase
-				? { kind: 'passphrase', passphrase }
-				: null
-			: keyFile.picked?.keys
-				? { kind: 'private-keys', privateKeys: keyFile.picked.keys.privateKeys }
-				: null;
+	const credentials = decryptCredentials(
+		props.decryptsWith,
+		passphrase,
+		keyFile.picked?.keys ?? null
+	);
 
 	const start = async (handle: CheckedCredentials) => {
 		try {
@@ -118,13 +117,13 @@ export function DecryptCard(props: {
 
 				<div className="mt-8">
 					<Headline>
-						{props.unlock === 'passphrase'
+						{props.decryptsWith === 'passphrase'
 							? strings.decrypt.encryptedWithPassphrase
 							: strings.decrypt.encryptedToKey}
 					</Headline>
 				</div>
 
-				{props.unlock === 'passphrase' ? (
+				{props.decryptsWith === 'passphrase' ? (
 					<LineField
 						id="decrypt-passphrase"
 						label={strings.decrypt.passphrase}

@@ -4,6 +4,7 @@
  * service worker never runs crypto; it only relays bytes from the coordinator
  * into a streaming `Response`.
  */
+import { contentDisposition } from './content-disposition.ts';
 import { DOWNLOAD_ROUTE, type DownloadControlMessage } from './sw-protocol.ts';
 import { createPortStream } from './sw-stream.ts';
 
@@ -20,14 +21,21 @@ interface PendingDownload {
 	port: MessagePort;
 }
 
+/** How long a fetch waits for its download to be announced. */
+const ANNOUNCE_MS = 5000;
+
 const downloads = new Map<string, PendingDownload>();
 const arrivals = new Map<string, () => void>();
 
-/** Returns true if the message was a download control message. */
-export function handleDownloadMessage(event: ExtendableMessageEvent): boolean {
-	// Only this app's own pages message its service worker, and every branch
-	// below checks `type` before reading anything else.
-	const data: DownloadControlMessage | undefined = event.data;
+/**
+ * Returns true if the message was a download control message. Only this app's
+ * own pages message its service worker, and every branch checks `type` before
+ * reading anything else.
+ */
+export function handleDownloadMessage(event: {
+	readonly data: DownloadControlMessage | undefined;
+}): boolean {
+	const { data } = event;
 
 	if (data?.type === 'encryptee-keepalive') return true;
 
@@ -38,8 +46,18 @@ export function handleDownloadMessage(event: ExtendableMessageEvent): boolean {
 	return true;
 }
 
-/** Returns true if the fetch was for the download route and has been answered. */
-export function handleDownloadFetch(event: FetchEvent): boolean {
+/**
+ * Returns true if the fetch was for the download route and has been answered.
+ * A fetch that comes before its download is announced waits `announceWithin`
+ * ms for it, then is answered as not found.
+ */
+export function handleDownloadFetch(
+	event: {
+		readonly request: Request;
+		respondWith(response: Promise<Response> | Response): void;
+	},
+	announceWithin = ANNOUNCE_MS
+): boolean {
 	const url = new URL(event.request.url);
 
 	if (url.origin !== location.origin || !url.pathname.startsWith(DOWNLOAD_ROUTE)) return false;
@@ -56,7 +74,7 @@ export function handleDownloadFetch(event: FetchEvent): boolean {
 				const timer = setTimeout(() => {
 					arrivals.delete(id);
 					resolve(new Response('Download not found', { status: 404 }));
-				}, 5000);
+				}, announceWithin);
 
 				arrivals.set(id, () => {
 					clearTimeout(timer);
@@ -83,14 +101,4 @@ function downloadResponse(id: string, download: PendingDownload): Response {
 			'X-Content-Type-Options': 'nosniff'
 		}
 	});
-}
-
-function contentDisposition(name: string): string {
-	// The characters `encodeURIComponent` leaves that `filename*` doesn't allow (RFC 8187).
-	const encoded = encodeURIComponent(name).replace(
-		/['()*]/g,
-		(char) => `%${char.charCodeAt(0).toString(16)}`
-	);
-
-	return `attachment; filename*=UTF-8''${encoded}`;
 }

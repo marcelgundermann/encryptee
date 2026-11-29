@@ -38,7 +38,8 @@ export const strings = {
 		unusable: (n: number) => (n === 1 ? 'Can’t use this file.' : 'Can’t use these files.'),
 		folder: 'Encryptee works on files, not folders. Drop the files inside it instead.',
 		mixed: 'Drop either files to encrypt or encrypted files to decrypt, not both at once.',
-		mixedLocks: 'Some of these files use a passphrase and some use a key. Decrypt them separately.'
+		mixedCredentials:
+			'Some of these files use a passphrase and some use a key. Decrypt them separately.'
 	},
 	passphrase: {
 		label: 'Passphrase',

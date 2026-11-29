@@ -1,8 +1,23 @@
 import { describe, expect, test } from 'vitest';
 import type { Capabilities } from '../src/capabilities.ts';
+import { EngineError } from '../src/errors.ts';
 import { startJob } from '../src/index.ts';
-import { chooseSaveLocationIn, type SaveEnvironment } from '../src/sinks/save-location.ts';
-import { decrypt, encrypt, equalBytes, file, passphrase, randomBytes } from './helpers.ts';
+import {
+	chooseSaveLocationIn,
+	saveRoute,
+	type SaveEnvironment
+} from '../src/sinks/save-location.ts';
+import {
+	decrypt,
+	desktop,
+	encrypt,
+	equalBytes,
+	file,
+	noPickers,
+	outcomes,
+	passphrase,
+	randomBytes
+} from './helpers.ts';
 
 /** WebKit refuses OPFS in Playwright's ephemeral contexts, which is how Vitest runs it. */
 const opfs = await navigator.storage.getDirectory().then(
@@ -16,6 +31,29 @@ async function pickedDirectory(): Promise<FileSystemDirectoryHandle> {
 
 	return root.getDirectoryHandle(`picked-${crypto.randomUUID()}`, { create: true });
 }
+
+/** A 100-byte file of the job, before it starts. */
+const waiting = (name: string) => ({
+	name,
+	size: 100,
+	outputName: `${name}.age`,
+	bytesDone: 0,
+	outputSize: null
+});
+
+/** That file encrypted with the tests' passphrase: its header, nonce and sealed bytes. */
+const encrypted = (name: string) => ({ ...waiting(name), outputSize: 282 });
+
+/** `out.txt.age`, encrypted and then changed, as its decrypt job ends. */
+const corruptedOutTxt = {
+	name: 'out.txt.age',
+	size: 282,
+	outputName: 'out.txt',
+	status: 'failed',
+	error: { code: 'corrupted', message: 'chunk authentication failed' },
+	bytesDone: 0,
+	outputSize: 100
+};
 
 async function names(directory: FileSystemDirectoryHandle): Promise<string[]> {
 	const found: string[] = [];
@@ -50,7 +88,70 @@ async function corrupted(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<Arr
 	return sealed;
 }
 
-describe('save location failures', () => {
+const GiB = 1024 ** 3;
+
+describe('saveRoute', () => {
+	test.each([
+		[
+			'one file, with a save picker, is saved where the picker says',
+			desktop,
+			1,
+			{ kind: 'file', plan: 'ask', sizeLimit: null }
+		],
+		[
+			'several files, with a folder picker, are saved in the folder it picks',
+			desktop,
+			2,
+			{ kind: 'directory', plan: 'ask', sizeLimit: null }
+		],
+		[
+			'one file, with only a folder picker, is downloaded',
+			{ ...desktop, savePicker: false },
+			1,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
+		],
+		[
+			'several files, with only a save picker, are downloaded',
+			{ ...desktop, directoryPicker: false },
+			2,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
+		],
+		[
+			'no files go to the downloads',
+			desktop,
+			0,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
+		],
+		[
+			'Chromium without pickers downloads any size',
+			noPickers,
+			1,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
+		],
+		[
+			'Firefox downloads a file of up to 4 GiB',
+			{ ...noPickers, browser: 'firefox' },
+			1,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: 4 * GiB }
+		],
+		[
+			'Safari downloads a file of up to 4 GiB',
+			{ ...noPickers, browser: 'safari' },
+			1,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: 4 * GiB }
+		],
+		[
+			'another browser downloads a file of up to 2 GiB',
+			{ ...noPickers, browser: 'other' },
+			1,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: 2 * GiB }
+		]
+	] as const)('%s', (_, capabilities, fileCount, route) => {
+		expect(saveRoute(capabilities, fileCount)).toEqual(route);
+	});
+});
+
+describe('startJob into a save location', () => {
 	test(
 		'a save that fails once the output is open fails the file and stops the job',
 		{
@@ -68,8 +169,14 @@ describe('save location failures', () => {
 			}).done;
 
 			expect(result.status).toBe('failed');
-			expect(result.files.map((f) => f.status)).toEqual(['failed', 'cancelled']);
-			expect(result.files[0]).toMatchObject({ status: 'failed', error: { code: 'save-failed' } });
+			expect(result.files).toEqual([
+				{
+					...encrypted('a.txt'),
+					status: 'failed',
+					error: { code: 'save-failed', message: 'no service worker controls this page' }
+				},
+				{ ...waiting('b.txt'), status: 'cancelled' }
+			]);
 		}
 	);
 });
@@ -87,10 +194,9 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'directory', handle: directory }
 		}).done;
 
-		expect(result.status).toBe('done');
-		expect(result.files).toMatchObject([
-			{ status: 'done', output: { kind: 'saved' } },
-			{ status: 'done', output: { kind: 'saved' } }
+		expect(result.files).toEqual([
+			{ ...encrypted('a.txt'), status: 'done', output: { kind: 'saved' }, bytesDone: 100 },
+			{ ...encrypted('b.txt'), status: 'done', output: { kind: 'saved' }, bytesDone: 100 }
 		]);
 		expect(await names(directory)).toEqual(['a (1).txt.age', 'a.txt.age', 'b.txt.age']);
 
@@ -130,8 +236,10 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'directory', handle: directory }
 		}).done;
 
-		expect(result.files.map((f) => f.status)).toEqual(['done', 'failed']);
-		expect(result.files[1]).toMatchObject({ status: 'failed', error: { code: 'corrupted' } });
+		expect(outcomes(result.files)).toEqual([
+			'done',
+			{ code: 'corrupted', message: 'chunk authentication failed' }
+		]);
 		expect(await names(directory)).toEqual(['a.txt', 'other.txt']);
 	});
 
@@ -148,9 +256,9 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'memory' }
 		}).done;
 
-		expect(result.files).toMatchObject([
-			{ status: 'failed', error: { code: 'read-failed' } },
-			{ status: 'done' }
+		expect(outcomes(result.files)).toEqual([
+			{ code: 'read-failed', message: 'the file can’t be read' },
+			'done'
 		]);
 	});
 
@@ -165,7 +273,13 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'directory', handle: directory }
 		}).done;
 
-		expect(result.files[0]).toMatchObject({ status: 'failed', error: { code: 'save-failed' } });
+		expect(result.files).toEqual([
+			{
+				...waiting('a.txt'),
+				status: 'failed',
+				error: { code: 'save-failed', message: expect.stringMatching(/\S/) }
+			}
+		]);
 	});
 
 	// Firefox can't remove a file by its handle, and has no save picker that would make one.
@@ -182,7 +296,7 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 				save: { kind: 'file', handle }
 			}).done;
 
-			expect(result.files[0]).toMatchObject({ status: 'failed', error: { code: 'corrupted' } });
+			expect(result.files).toEqual([corruptedOutTxt]);
 			expect(await names(directory)).toEqual([]);
 		}
 	);
@@ -198,7 +312,7 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'file', handle }
 		}).done;
 
-		expect(result.files[0]).toMatchObject({ status: 'failed', error: { code: 'corrupted' } });
+		expect(result.files).toEqual([corruptedOutTxt]);
 		expect(new TextDecoder().decode(await readFile(handle))).toBe('previous');
 	});
 });
@@ -230,24 +344,33 @@ const pickers = { savePicker: true, directoryPicker: true, serviceWorkerDownload
 const one = [{ name: 'a.txt' }];
 const two = [{ name: 'a.txt' }, { name: 'b.txt' }];
 
-describe('choosing a save location', () => {
-	test.skipIf(!opfs)('one file asks for a file, suggesting the output name', async () => {
+describe('chooseSaveLocationIn', () => {
+	test.skipIf(!opfs)('one file asks for a file', async () => {
 		const handle = await (await pickedDirectory()).getFileHandle('picked', { create: true });
-		const suggested: string[] = [];
-
-		const browser = fakeBrowser(pickers, {
-			showSaveFilePicker: async (name) => {
-				suggested.push(name);
-
-				return handle;
-			}
-		});
+		const browser = fakeBrowser(pickers, { showSaveFilePicker: async () => handle });
 
 		expect(await chooseSaveLocationIn(browser, 'encrypt', one)).toEqual({
 			location: { kind: 'file', handle }
 		});
-		await chooseSaveLocationIn(browser, 'decrypt', [{ name: 'a.txt.age' }]);
-		expect(suggested).toEqual(['a.txt.age', 'a.txt']);
+	});
+
+	test.each([
+		['encrypt', 'a.txt', 'a.txt.age'],
+		['decrypt', 'a.txt.age', 'a.txt']
+	] as const)('the file asked for to %s %s is suggested as %s', async (mode, name, suggestion) => {
+		const suggested: string[] = [];
+
+		const browser = fakeBrowser(pickers, {
+			showSaveFilePicker: async (suggestedName) => {
+				suggested.push(suggestedName);
+
+				throw new DOMException('closed', 'AbortError');
+			}
+		});
+
+		await chooseSaveLocationIn(browser, mode, [{ name }]);
+
+		expect(suggested).toEqual([suggestion]);
 	});
 
 	test.skipIf(!opfs)('several files ask for a folder', async () => {
@@ -268,9 +391,9 @@ describe('choosing a save location', () => {
 	});
 
 	test('without pickers or a service worker in control, saving is unsupported', async () => {
-		await expect(chooseSaveLocationIn(fakeBrowser({}), 'encrypt', one)).rejects.toMatchObject({
-			code: 'unsupported'
-		});
+		await expect(chooseSaveLocationIn(fakeBrowser({}), 'encrypt', one)).rejects.toEqual(
+			new EngineError('unsupported', 'no service worker controls this page')
+		);
 	});
 
 	test.each([
@@ -294,9 +417,9 @@ describe('choosing a save location', () => {
 			}
 		});
 
-		await expect(chooseSaveLocationIn(browser, 'encrypt', one)).rejects.toMatchObject({
-			code: 'save-failed'
-		});
+		await expect(chooseSaveLocationIn(browser, 'encrypt', one)).rejects.toEqual(
+			new EngineError('save-failed', 'the save picker failed')
+		);
 	});
 
 	test('the picker opens before anything is awaited, inside the click', async () => {

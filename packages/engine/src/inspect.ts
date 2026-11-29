@@ -1,11 +1,13 @@
 import { readHeader, stanzaTypes } from './format/age.ts';
 import { readBlob } from './read.ts';
 
+/** What decrypts an encrypted file: a passphrase when its only stanza is scrypt, else a private key. */
+export type DecryptsWith = 'passphrase' | 'private-key';
+
 /** What a file is, which decides between encrypt and decrypt. */
 export type FileInfo =
 	| { kind: 'plaintext' }
-	/** Opened with a passphrase when its only stanza is scrypt, else with a private key. */
-	| { kind: 'encrypted'; unlock: 'passphrase' | 'private-key' }
+	| { kind: 'encrypted'; decryptsWith: DecryptsWith }
 	/** Armored age, which Encryptee recognizes but can't decrypt. */
 	| { kind: 'armored' };
 
@@ -25,6 +27,6 @@ export async function inspectFile(file: Blob): Promise<FileInfo> {
 
 	return {
 		kind: 'encrypted',
-		unlock: types.length === 1 && types[0] === 'scrypt' ? 'passphrase' : 'private-key'
+		decryptsWith: types.length === 1 && types[0] === 'scrypt' ? 'passphrase' : 'private-key'
 	};
 }

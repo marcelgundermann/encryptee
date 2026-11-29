@@ -20,24 +20,37 @@ export interface Capabilities {
 }
 
 export function detectCapabilities(): Capabilities {
-	const ua = navigator.userAgent;
-	const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-
-	const brands = navigator.userAgentData;
-
-	let browser: BrowserFamily = 'other';
-
-	if (ios || (/Safari\//.test(ua) && !/Chrome|Chromium|Edg\//.test(ua))) browser = 'safari';
-	else if (/Firefox\//.test(ua)) browser = 'firefox';
-	else if (brands?.brands.some((b) => b.brand === 'Chromium')) browser = 'chromium';
-
 	return {
-		browser,
-		ios,
-		mobile: brands?.mobile ?? (ios || /Android|Mobi/.test(ua)),
+		...deviceOf(navigator.userAgent, navigator.maxTouchPoints, navigator.userAgentData),
 		cores: navigator.hardwareConcurrency,
 		savePicker: 'showSaveFilePicker' in window,
 		directoryPicker: 'showDirectoryPicker' in window,
 		serviceWorkerDownload: !!navigator.serviceWorker?.controller
+	};
+}
+
+/**
+ * The browser family and the kind of device, from what the browser says of
+ * itself: its user agent, its touch points and, in Chromium, its client hints.
+ */
+export function deviceOf(
+	userAgent: string,
+	maxTouchPoints: number,
+	userAgentData: Navigator['userAgentData']
+): Pick<Capabilities, 'browser' | 'ios' | 'mobile'> {
+	const ios =
+		/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+
+	let browser: BrowserFamily = 'other';
+
+	if (ios || (/Safari\//.test(userAgent) && !/Chrome|Chromium|Edg\//.test(userAgent)))
+		browser = 'safari';
+	else if (/Firefox\//.test(userAgent)) browser = 'firefox';
+	else if (userAgentData?.brands.some((b) => b.brand === 'Chromium')) browser = 'chromium';
+
+	return {
+		browser,
+		ios,
+		mobile: userAgentData?.mobile ?? (ios || /Android|Mobi/.test(userAgent))
 	};
 }

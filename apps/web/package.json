@@ -36,6 +36,7 @@
 		"@types/react-dom": "catalog:",
 		"@types/wicg-file-system-access": "catalog:",
 		"@vitejs/plugin-react": "catalog:",
+		"age-encryption": "catalog:",
 		"babel-plugin-react-compiler": "catalog:",
 		"tailwindcss": "catalog:",
 		"typescript": "catalog:",

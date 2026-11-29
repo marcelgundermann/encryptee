@@ -1,4 +1,4 @@
-import { detectCapabilities } from './capabilities.ts';
+import { detectCapabilities, type Capabilities } from './capabilities.ts';
 import { saveRoute } from './sinks/save-location.ts';
 
 /** iPhone jobs above this get the keep-in-foreground warning. */
@@ -12,7 +12,14 @@ export type PreflightWarning =
 
 /** Everything worth saying about a job over files of `sizes` before it starts. */
 export function preflight(sizes: readonly number[]): PreflightWarning[] {
-	const capabilities = detectCapabilities();
+	return preflightIn(detectCapabilities(), sizes);
+}
+
+/** `preflight` in a browser with these capabilities. */
+export function preflightIn(
+	capabilities: Capabilities,
+	sizes: readonly number[]
+): PreflightWarning[] {
 	const { sizeLimit } = saveRoute(capabilities, sizes.length);
 	const inputBytes = sizes.reduce((a, b) => a + b, 0);
 	const warnings: PreflightWarning[] = [];

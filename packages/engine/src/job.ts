@@ -1,10 +1,10 @@
 import { detectCapabilities } from './capabilities.ts';
 import {
 	EngineError,
+	afterFileFailure,
 	deserializeError,
 	saveError,
 	serializeError,
-	type EngineErrorCode,
 	type SerializedError
 } from './errors.ts';
 import type { DecryptCredentials } from './format/header.ts';
@@ -51,15 +51,6 @@ export interface Job {
 	/** Resolves with the final snapshot; never rejects. */
 	readonly done: Promise<JobSnapshot>;
 }
-
-/** Per-file failures after which the remaining files are still worth trying. */
-const FILE_LOCAL_ERRORS = new Set<EngineErrorCode>([
-	'wrong-credentials',
-	'not-encrypted',
-	'armored',
-	'corrupted',
-	'read-failed'
-]);
 
 /** Starts an encrypt or decrypt job over `files`. One input file → one output file. */
 export function startJob(options: JobOptions): Job {
@@ -459,7 +450,7 @@ class RunningJob implements Job {
 		this.cancelled ||= cancelled;
 		this.set(fileFailed(this.snapshot, index, error));
 
-		return cancelled || !FILE_LOCAL_ERRORS.has(error.code) ? 'stop' : 'next';
+		return afterFileFailure(error.code);
 	}
 
 	private set(snapshot: JobSnapshot): void {

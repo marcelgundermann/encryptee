@@ -108,7 +108,12 @@ function StepCard({
 
 	if (step.kind === 'decrypt') {
 		return (
-			<DecryptCard files={step.files} unlock={step.unlock} onStart={onStart} onBack={onReset} />
+			<DecryptCard
+				files={step.files}
+				decryptsWith={step.decryptsWith}
+				onStart={onStart}
+				onBack={onReset}
+			/>
 		);
 	}
 

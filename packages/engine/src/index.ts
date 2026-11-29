@@ -23,7 +23,7 @@ export type { PreflightWarning } from './preflight.ts';
 
 export { inspectFile } from './inspect.ts';
 
-export type { FileInfo } from './inspect.ts';
+export type { DecryptsWith, FileInfo } from './inspect.ts';
 
 export { generateKeyPair, readKeyFile, saveKeyFile, validatePublicKeys } from './tools.ts';
 
