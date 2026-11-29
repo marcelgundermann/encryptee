@@ -19,27 +19,27 @@ describe('inspectFile', () => {
 		],
 		[
 			'a file encrypted with a passphrase',
-			{ kind: 'encrypted', unlock: 'passphrase' },
+			{ kind: 'encrypted', decryptsWith: 'passphrase' },
 			ageFile('scrypt')
 		],
 		[
 			'a file encrypted to a public key',
-			{ kind: 'encrypted', unlock: 'private-key' },
+			{ kind: 'encrypted', decryptsWith: 'private-key' },
 			ageFile('X25519')
 		],
 		[
 			'a file encrypted to a post-quantum key',
-			{ kind: 'encrypted', unlock: 'private-key' },
+			{ kind: 'encrypted', decryptsWith: 'private-key' },
 			ageFile('mlkem768x25519')
 		],
 		[
 			'a file with a passphrase and a public key, which only a key can try',
-			{ kind: 'encrypted', unlock: 'private-key' },
+			{ kind: 'encrypted', decryptsWith: 'private-key' },
 			ageFile('scrypt', 'X25519')
 		],
 		[
 			'an age file whose header never ends, so a key tries it and the job says why',
-			{ kind: 'encrypted', unlock: 'private-key' },
+			{ kind: 'encrypted', decryptsWith: 'private-key' },
 			new Blob(['age-encryption.org/v1\n-> scrypt c2FsdA 18\n'])
 		]
 	])('%s is %j', async (_, info, file) => {

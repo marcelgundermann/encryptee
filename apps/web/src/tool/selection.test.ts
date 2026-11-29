@@ -41,17 +41,17 @@ describe('classify', () => {
 	});
 
 	test.each([
-		['a file locked with a passphrase', [passphraseFile], 'passphrase'],
-		['several files locked with a passphrase', [passphraseFile, passphraseFile], 'passphrase'],
-		['a file locked with a key', [keyFile], 'private-key'],
-		['a file locked with several keys', [ageFile('a.age', 'X25519', 'X25519')], 'private-key'],
+		['a file encrypted with a passphrase', [passphraseFile], 'passphrase'],
+		['several files encrypted with a passphrase', [passphraseFile, passphraseFile], 'passphrase'],
+		['a file encrypted to a key', [keyFile], 'private-key'],
+		['a file encrypted to several keys', [ageFile('a.age', 'X25519', 'X25519')], 'private-key'],
 		[
-			'a file locked with a passphrase and a key',
+			'a file encrypted with a passphrase and to a key',
 			[ageFile('a.age', 'scrypt', 'X25519')],
 			'private-key'
 		]
-	])('%s is decrypted with its %s', async (_, files, unlock) => {
-		expect(await classify(files)).toEqual({ kind: 'decrypt', files, unlock });
+	])('%s is decrypted with its %s', async (_, files, decryptsWith) => {
+		expect(await classify(files)).toEqual({ kind: 'decrypt', files, decryptsWith });
 	});
 
 	test.each([
@@ -61,7 +61,7 @@ describe('classify', () => {
 			'Drop either files to encrypt or encrypted files to decrypt, not both at once.'
 		],
 		[
-			'files locked with a passphrase and with a key',
+			'files encrypted with a passphrase and to a key',
 			[passphraseFile, keyFile],
 			'Some of these files use a passphrase and some use a key. Decrypt them separately.'
 		],

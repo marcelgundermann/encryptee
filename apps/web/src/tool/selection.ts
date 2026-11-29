@@ -1,11 +1,11 @@
-import { inspectFile, type FileInfo } from '@encryptee/engine';
+import { inspectFile, type DecryptsWith, type FileInfo } from '@encryptee/engine';
 import { errorMessage, strings } from '#/strings.ts';
 
 /** What the dropped files are, decided by their headers, never their names. */
 export type Selection =
 	| { kind: 'none' }
 	| { kind: 'encrypt'; files: File[] }
-	| { kind: 'decrypt'; files: File[]; unlock: 'passphrase' | 'private-key' }
+	| { kind: 'decrypt'; files: File[]; decryptsWith: DecryptsWith }
 	| { kind: 'invalid'; files: File[]; message: string };
 
 /** What `files` are; `folder` says one of them is a folder, which no file's bytes tell. */
@@ -30,9 +30,9 @@ export async function classify(files: File[], folder = false): Promise<Selection
 	if (encrypted.length === 0) return { kind: 'encrypt', files };
 
 	if (encrypted.length !== files.length) return invalid(strings.selection.mixed);
-	const locks = new Set(encrypted.map((info) => info.unlock));
+	const methods = new Set(encrypted.map((info) => info.decryptsWith));
 
-	if (locks.size > 1) return invalid(strings.selection.mixedLocks);
+	if (methods.size > 1) return invalid(strings.selection.mixedCredentials);
 
-	return { kind: 'decrypt', files, unlock: [...locks][0]! };
+	return { kind: 'decrypt', files, decryptsWith: [...methods][0]! };
 }

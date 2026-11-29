@@ -13,9 +13,9 @@ import { Hint, LineField, StableLabel, TextButton, touchScreen } from './ui.tsx'
 
 export interface KeyFileReader {
 	choose(): void;
-	/** The key file chosen last, unless it failed: its keys once it's read and unlocked. */
+	/** The key file chosen last, unless it failed: its keys once it's read and decrypted. */
 	picked: { name: string; keys: Keys | null } | null;
-	/** A key file is being read or unlocked. */
+	/** A key file is being read or decrypted. */
 	reading: boolean;
 	/** The hidden file input, the passphrase field a protected key file needs, and why reading failed. */
 	field: ReactNode;
@@ -35,7 +35,7 @@ export function useKeyFile(id: string, onChange: (keys: Keys | null) => void): K
 	/** The file the latest read is for. */
 	const latest = useRef<File | null>(null);
 
-	/** Reads `file`, unlocking it with `pass` if it's given. */
+	/** Reads `file`, decrypting it with `pass` if it's given. */
 	const read = async (file: File, pass?: string) => {
 		latest.current = file;
 		setKeyFile(readingKeyFile(file, pass));
@@ -43,7 +43,8 @@ export function useKeyFile(id: string, onChange: (keys: Keys | null) => void): K
 		let next: KeyFile;
 
 		try {
-			next = keyFileRead(file, await readKeyFile(await file.bytes(), pass));
+			const contents = await readKeyFile(await file.bytes(), pass);
+			next = keyFileRead(file, contents);
 		} catch (cause) {
 			next = keyFileRefused(file, pass, errorMessage(cause));
 		}
@@ -55,8 +56,8 @@ export function useKeyFile(id: string, onChange: (keys: Keys | null) => void): K
 		if (next.status === 'loaded') onChange(next.keys);
 	};
 
-	const unlock = () => {
-		if (keyFile.status === 'locked') void read(keyFile.file, passphrase);
+	const decryptKeyFile = () => {
+		if (keyFile.status === 'protected') void read(keyFile.file, passphrase);
 	};
 
 	const field = (
@@ -76,7 +77,7 @@ export function useKeyFile(id: string, onChange: (keys: Keys | null) => void): K
 					await read(file);
 				}}
 			/>
-			{(keyFile.status === 'locked' || keyFile.status === 'unlocking') && (
+			{(keyFile.status === 'protected' || keyFile.status === 'decrypting') && (
 				<LineField
 					id={`${id}-key-passphrase`}
 					label={strings.keyFile.passphrase}
@@ -86,24 +87,24 @@ export function useKeyFile(id: string, onChange: (keys: Keys | null) => void): K
 						value: passphrase,
 						onChange: (e) => setPassphrase(e.target.value),
 						onKeyDown: (e) => {
-							// Enter unlocks the key file, and never submits a form around it.
+							// Enter decrypts the key file, and never submits a form around it.
 							if (e.key === 'Enter') {
 								e.preventDefault();
-								unlock();
+								decryptKeyFile();
 							}
 						}
 					}}
 					action={
-						<TextButton onClick={unlock}>
+						<TextButton onClick={decryptKeyFile}>
 							<StableLabel
 								labels={[strings.keyFile.apply, strings.keyFile.checking]}
-								shown={keyFile.status === 'unlocking' ? 1 : 0}
+								shown={keyFile.status === 'decrypting' ? 1 : 0}
 							/>
 						</TextButton>
 					}
 				/>
 			)}
-			{(keyFile.status === 'locked' || keyFile.status === 'failed') && keyFile.error && (
+			{(keyFile.status === 'protected' || keyFile.status === 'failed') && keyFile.error && (
 				<Hint tone="error">{keyFile.error}</Hint>
 			)}
 		</>
@@ -112,7 +113,7 @@ export function useKeyFile(id: string, onChange: (keys: Keys | null) => void): K
 	return {
 		choose: () => input.current?.click(),
 		picked: pickedKeyFile(keyFile),
-		reading: keyFile.status === 'reading' || keyFile.status === 'unlocking',
+		reading: keyFile.status === 'reading' || keyFile.status === 'decrypting',
 		field
 	};
 }

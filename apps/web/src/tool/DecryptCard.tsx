@@ -3,6 +3,7 @@ import {
 	chooseSaveLocation,
 	type CheckedCredentials,
 	type DecryptCredentials,
+	type DecryptsWith,
 	type Job
 } from '@encryptee/engine';
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from 'react';
@@ -33,7 +34,7 @@ type Check =
 
 export function DecryptCard(props: {
 	files: File[];
-	unlock: 'passphrase' | 'private-key';
+	decryptsWith: DecryptsWith;
 	onStart: (job: Job) => void;
 	onBack: () => void;
 }) {
@@ -44,7 +45,11 @@ export function DecryptCard(props: {
 	const keyFile = useKeyFile('decrypt', edited);
 	const passphraseInput = useRef<HTMLInputElement>(null);
 
-	const credentials = decryptCredentials(props.unlock, passphrase, keyFile.picked?.keys ?? null);
+	const credentials = decryptCredentials(
+		props.decryptsWith,
+		passphrase,
+		keyFile.picked?.keys ?? null
+	);
 
 	const start = async (handle: CheckedCredentials) => {
 		try {
@@ -112,13 +117,13 @@ export function DecryptCard(props: {
 
 				<div className="mt-8">
 					<Headline>
-						{props.unlock === 'passphrase'
+						{props.decryptsWith === 'passphrase'
 							? strings.decrypt.encryptedWithPassphrase
 							: strings.decrypt.encryptedToKey}
 					</Headline>
 				</div>
 
-				{props.unlock === 'passphrase' ? (
+				{props.decryptsWith === 'passphrase' ? (
 					<LineField
 						id="decrypt-passphrase"
 						label={strings.decrypt.passphrase}
