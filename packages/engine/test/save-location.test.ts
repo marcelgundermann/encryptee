@@ -7,7 +7,17 @@ import {
 	saveRoute,
 	type SaveEnvironment
 } from '../src/sinks/save-location.ts';
-import { decrypt, encrypt, equalBytes, file, passphrase, randomBytes } from './helpers.ts';
+import {
+	decrypt,
+	desktop,
+	encrypt,
+	equalBytes,
+	file,
+	noPickers,
+	outcomes,
+	passphrase,
+	randomBytes
+} from './helpers.ts';
 
 /** WebKit refuses OPFS in Playwright's ephemeral contexts, which is how Vitest runs it. */
 const opfs = await navigator.storage.getDirectory().then(
@@ -80,65 +90,63 @@ async function corrupted(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<Arr
 
 const GiB = 1024 ** 3;
 
-const desktop: Capabilities = {
-	browser: 'chromium',
-	ios: false,
-	mobile: false,
-	cores: 4,
-	savePicker: true,
-	directoryPicker: true,
-	serviceWorkerDownload: true
-};
-
-const noPickers = { ...desktop, savePicker: false, directoryPicker: false };
-
 describe('saveRoute', () => {
 	test.each([
-		['one file, with a save picker', desktop, 1, { kind: 'file', plan: 'ask', sizeLimit: null }],
 		[
-			'several files, with a folder picker',
+			'one file, with a save picker, is saved where the picker says',
+			desktop,
+			1,
+			{ kind: 'file', plan: 'ask', sizeLimit: null }
+		],
+		[
+			'several files, with a folder picker, are saved in the folder it picks',
 			desktop,
 			2,
 			{ kind: 'directory', plan: 'ask', sizeLimit: null }
 		],
 		[
-			'one file, with only a folder picker',
+			'one file, with only a folder picker, is downloaded',
 			{ ...desktop, savePicker: false },
 			1,
 			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
 		],
 		[
-			'several files, with only a save picker',
+			'several files, with only a save picker, are downloaded',
 			{ ...desktop, directoryPicker: false },
 			2,
 			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
 		],
-		['no files', desktop, 0, { kind: 'sw-download', plan: 'downloads', sizeLimit: null }],
 		[
-			'Chromium without pickers',
+			'no files go to the downloads',
+			desktop,
+			0,
+			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
+		],
+		[
+			'Chromium without pickers downloads any size',
 			noPickers,
 			1,
 			{ kind: 'sw-download', plan: 'downloads', sizeLimit: null }
 		],
 		[
-			'Firefox',
+			'Firefox downloads a file of up to 4 GiB',
 			{ ...noPickers, browser: 'firefox' },
 			1,
 			{ kind: 'sw-download', plan: 'downloads', sizeLimit: 4 * GiB }
 		],
 		[
-			'Safari',
+			'Safari downloads a file of up to 4 GiB',
 			{ ...noPickers, browser: 'safari' },
 			1,
 			{ kind: 'sw-download', plan: 'downloads', sizeLimit: 4 * GiB }
 		],
 		[
-			'another browser',
+			'another browser downloads a file of up to 2 GiB',
 			{ ...noPickers, browser: 'other' },
 			1,
 			{ kind: 'sw-download', plan: 'downloads', sizeLimit: 2 * GiB }
 		]
-	] as const)('%s saves this way', (_, capabilities, fileCount, route) => {
+	] as const)('%s', (_, capabilities, fileCount, route) => {
 		expect(saveRoute(capabilities, fileCount)).toEqual(route);
 	});
 });
@@ -228,7 +236,7 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'directory', handle: directory }
 		}).done;
 
-		expect(result.files.map((f) => (f.status === 'failed' ? f.error : f.status))).toEqual([
+		expect(outcomes(result.files)).toEqual([
 			'done',
 			{ code: 'corrupted', message: 'chunk authentication failed' }
 		]);
@@ -248,7 +256,7 @@ describe.skipIf(!opfs)('picked files and folders', () => {
 			save: { kind: 'memory' }
 		}).done;
 
-		expect(result.files.map((f) => (f.status === 'failed' ? f.error : f.status))).toEqual([
+		expect(outcomes(result.files)).toEqual([
 			{ code: 'read-failed', message: 'the file can’t be read' },
 			'done'
 		]);

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { headerLength } from '../src/format/age.ts';
 import { serveHeaders } from '../src/workers/serve-headers.ts';
 import type { HeaderResponse, Source, TaskOperation } from '../src/workers/protocol.ts';
-import { TEST_LOG_N, passphrase } from './helpers.ts';
+import { NO_IDENTITY_MATCHED, TEST_LOG_N, passphrase } from './helpers.ts';
 
 /** A header worker served on a port in this page, and a way to ask it for a header. */
 function headerWorker() {
@@ -91,7 +91,7 @@ describe('serveHeaders', () => {
 		expect(await prepare({ mode: 'decrypt', credentials }, blob(await ageFile(100)))).toEqual({
 			type: 'failed',
 			request: 0,
-			error: { code: 'wrong-credentials', message: expect.stringContaining('no identity matched') }
+			error: { code: 'wrong-credentials', message: NO_IDENTITY_MATCHED }
 		});
 	});
 

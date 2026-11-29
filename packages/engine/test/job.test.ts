@@ -13,12 +13,14 @@ import { nativeChaChaAvailable } from '../src/payload/cipher.ts';
 import type { CoordinatorInit, CoordinatorRequest } from '../src/workers/protocol.ts';
 import {
 	CHUNK,
+	NO_IDENTITY_MATCHED,
 	SMALL_BATCHES,
 	TEST_LOG_N,
 	decrypt,
 	encrypt,
 	equalBytes,
 	file,
+	outcomes,
 	passphrase,
 	randomBytes,
 	sha256Hex,
@@ -102,10 +104,7 @@ describe('failures', () => {
 				size: sealed.length,
 				outputName: 'test.bin',
 				status: 'failed',
-				error: {
-					code: 'wrong-credentials',
-					message: expect.stringContaining('no identity matched')
-				},
+				error: { code: 'wrong-credentials', message: NO_IDENTITY_MATCHED },
 				bytesDone: 0,
 				outputSize: null
 			}
@@ -191,7 +190,7 @@ describe('failures', () => {
 		expect(seen).toEqual(['checking', 'running', 'failed']);
 		expect(readWhenOpened).toBe(sealed.length);
 		// Nothing controls the test page, so the download itself fails to start.
-		expect(result.files.map((f) => f.status === 'failed' && f.error)).toEqual([
+		expect(outcomes(result.files)).toEqual([
 			{ code: 'save-failed', message: 'no service worker controls this page' }
 		]);
 	});
@@ -243,7 +242,8 @@ describe('jobs', () => {
 				outputSize: 65_735
 			}
 		]);
-		expect([result.bytesDone, result.workDone]).toEqual([CHUNK + 11, CHUNK + 11]);
+		expect(result.bytesDone).toBe(CHUNK + 11);
+		expect(result.workDone).toBe(CHUNK + 11);
 	});
 
 	test('a file that fails to decrypt does not stop the others', async () => {
@@ -257,11 +257,9 @@ describe('jobs', () => {
 		}).done;
 
 		expect(result.status).toBe('failed');
-		expect(
-			result.files.map((f) => [f.outputName, f.status === 'failed' ? f.error : f.status])
-		).toEqual([
-			['junk', { code: 'not-encrypted', message: 'not an age file: plain' }],
-			['good.txt', 'done']
+		expect(outcomes(result.files)).toEqual([
+			{ code: 'not-encrypted', message: 'not an age file: plain' },
+			'done'
 		]);
 	});
 
@@ -303,8 +301,11 @@ describe('jobs', () => {
 			tuning: { ...SMALL_BATCHES, headerWorkers: 2 }
 		}).done;
 
-		expect(result.files.map((f) => f.status)).toEqual(['done', 'failed', 'done']);
-		expect(result.files[1]).toMatchObject({ error: { code: 'not-encrypted' } });
+		expect(outcomes(result.files)).toEqual([
+			'done',
+			{ code: 'not-encrypted', message: 'not an age file: plain' },
+			'done'
+		]);
 	});
 
 	test('cancel stops the job and discards the output', async () => {
@@ -471,9 +472,12 @@ describe('jobs', () => {
 	});
 
 	// The service worker sends the announced size as the download's Content-Length.
-	test.each(['encrypt', 'decrypt'] as const)(
+	test.each([
+		['encrypt', 196_613, 'test.bin.age', 196_843],
+		['decrypt', 196_843, 'test.bin.decrypted', 196_613]
+	] as const)(
 		'%s: the output size announced when the output opens is the bytes the job writes',
-		async (mode) => {
+		async (mode, size, outputName, outputSize) => {
 			const plain = randomBytes(3 * CHUNK + 5);
 			const save = { kind: 'discard' } as const;
 
@@ -488,10 +492,17 @@ describe('jobs', () => {
 						};
 
 			const { files } = await startJob({ ...options, tuning: SMALL_BATCHES }).done;
-			const size = mode === 'encrypt' ? 196_843 : 196_613;
 
-			expect(files.map((f) => [f.outputSize, f.status === 'done' && f.output])).toEqual([
-				[size, { kind: 'discarded', bytes: size }]
+			expect(files).toEqual([
+				{
+					name: 'test.bin',
+					size,
+					outputName,
+					status: 'done',
+					output: { kind: 'discarded', bytes: outputSize },
+					bytesDone: size,
+					outputSize
+				}
 			]);
 		}
 	);
@@ -503,11 +514,7 @@ describe('checkCredentials', () => {
 
 		await expect(
 			checkCredentials({ files, credentials: { kind: 'passphrase', passphrase: 'wrong' } })
-		).rejects.toMatchObject({
-			name: 'EngineError',
-			code: 'wrong-credentials',
-			message: expect.stringContaining('no identity matched')
-		});
+		).rejects.toEqual(new EngineError('wrong-credentials', NO_IDENTITY_MATCHED));
 	});
 
 	test('a check of no files is a bug', async () => {
@@ -593,6 +600,17 @@ describe('checkCredentials', () => {
 		expect(thrown(() => checked.startJob({ kind: 'memory' }))).toEqual(
 			new EngineError('internal', 'a discarded check starts no job')
 		);
+	});
+
+	test('discarding a check after its job started leaves the job running', async () => {
+		const plain = randomBytes(CHUNK + 1);
+		const files = [file(await encrypt(plain, passphrase.encrypt), 'test.bin.age')];
+		const checked = await checkCredentials({ files, credentials: passphrase.decrypt });
+		const job = checked.startJob({ kind: 'memory' });
+		checked.discard();
+		const { files: decrypted } = await job.done;
+
+		expect(await Promise.all(decrypted.map(outputHash))).toEqual([await sha256Hex(plain)]);
 	});
 
 	test('a check starts one job', async () => {

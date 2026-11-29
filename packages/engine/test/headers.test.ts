@@ -21,12 +21,12 @@ const prepared: Prepared = {
 /** A pool of `count` header workers that answer only when told to. */
 function pool(count: number) {
 	const channels = Array.from({ length: count }, () => new MessageChannel());
-	const arrivals: Array<{ worker: number; request: HeaderRequest }> = [];
+	const arrivals: Array<{ worker: number; message: HeaderRequest }> = [];
 	let waiting: (() => void) | null = null;
 
 	for (const [worker, { port2 }] of channels.entries()) {
 		port2.onmessage = ({ data }: MessageEvent<HeaderRequest>) => {
-			arrivals.push({ worker, request: data });
+			arrivals.push({ worker, message: data });
 			waiting?.();
 		};
 	}
@@ -40,7 +40,7 @@ function pool(count: number) {
 				{ kind: 'synthetic', size: 0 },
 				1
 			),
-		/** The next request a worker gets, and which worker it went to. */
+		/** The next message a worker gets, and which worker it went to. */
 		async next() {
 			while (arrivals.length === 0) await new Promise<void>((resolve) => (waiting = resolve));
 
@@ -66,9 +66,9 @@ describe('HeaderPool', () => {
 			const { prepare, next, answer } = pool(2);
 			const first = prepare();
 			void prepare();
-			const { request } = await next();
+			const { message } = await next();
 			await next();
-			answer(0, { type: 'prepared', request: request.request, prepared });
+			answer(0, { type: 'prepared', request: message.request, prepared });
 			await first;
 			void prepare();
 
@@ -78,8 +78,8 @@ describe('HeaderPool', () => {
 		test('a header resolves with what its worker prepared', async () => {
 			const { prepare, next, answer } = pool(1);
 			const header = prepare();
-			const { request } = await next();
-			answer(0, { type: 'prepared', request: request.request, prepared });
+			const { message } = await next();
+			answer(0, { type: 'prepared', request: message.request, prepared });
 
 			expect(await header).toEqual(prepared);
 		});
@@ -87,11 +87,11 @@ describe('HeaderPool', () => {
 		test('a header that can’t be prepared rejects with its worker’s error', async () => {
 			const { prepare, next, answer } = pool(1);
 			const header = prepare();
-			const { request } = await next();
+			const { message } = await next();
 
 			answer(0, {
 				type: 'failed',
-				request: request.request,
+				request: message.request,
 				error: { code: 'wrong-credentials', message: 'no identity matched' }
 			});
 
@@ -103,13 +103,13 @@ describe('HeaderPool', () => {
 		test('an answer to a request nobody made is ignored', async () => {
 			const { prepare, next, answer } = pool(1);
 			const header = prepare();
-			const { request } = await next();
+			const { message } = await next();
 			answer(0, {
 				type: 'prepared',
-				request: request.request + 1,
+				request: message.request + 1,
 				prepared: { ...prepared, outputSize: 1 }
 			});
-			answer(0, { type: 'prepared', request: request.request, prepared });
+			answer(0, { type: 'prepared', request: message.request, prepared });
 
 			expect(await header).toEqual(prepared);
 		});

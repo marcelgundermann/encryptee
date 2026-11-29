@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { EngineError } from '../src/errors.ts';
 import {
 	SW_CREDIT_WINDOW,
@@ -8,18 +8,17 @@ import {
 import { SwDownloadSink, createPortStream } from '../src/sinks/sw-stream.ts';
 import { concat, equalBytes, randomBytes } from './helpers.ts';
 
-afterEach(() => {
-	vi.useRealTimers();
-});
-
-/** Both ends of one download's port: the coordinator writes, the service worker reads. */
-function download() {
+/**
+ * Both ends of one download's port: the coordinator writes, the service worker
+ * reads. The browser has `startWithin` ms to fetch it.
+ */
+function download(startWithin?: number) {
 	const { port1, port2 } = new MessageChannel();
 
 	return {
 		coordinator: port1,
 		serviceWorker: port2,
-		sink: new SwDownloadSink(port1),
+		sink: new SwDownloadSink(port1, startWithin),
 		reader: createPortStream(port2).getReader()
 	};
 }
@@ -54,6 +53,9 @@ async function delivered(from: MessagePort, to: MessagePort): Promise<void> {
 	from.postMessage({ type: 'probe' });
 	await probe;
 }
+
+/** Resolves in a task of its own, after the tasks queued before it. */
+const nextTask = () => new Promise((resolve) => setTimeout(resolve));
 
 /** Whether `promise` has settled yet, read without waiting for it. */
 function watch(promise: Promise<void>) {
@@ -162,32 +164,28 @@ describe('SwDownloadSink', () => {
 		await expect(write).rejects.toEqual(new EngineError('cancelled', 'the download was cancelled'));
 	});
 
-	test('a download the browser hasn’t fetched a moment before 30 seconds is still waiting', async () => {
-		vi.useFakeTimers();
+	test('a download the browser hasn’t fetched yet, before its time is up, is still waiting', async () => {
 		const sink = new SwDownloadSink(new MessageChannel().port1);
 		const written = watch(sink.write(new Uint8Array(1)));
-		await vi.advanceTimersByTimeAsync(29_999);
+		await nextTask();
 
 		expect(written.settled).toBe(false);
 	});
 
-	test('a download the browser never fetches fails the save at 30 seconds', async () => {
-		vi.useFakeTimers();
-		const sink = new SwDownloadSink(new MessageChannel().port1);
-		const write = sink.write(new Uint8Array(1));
-		write.catch(() => {});
-		await vi.advanceTimersByTimeAsync(30_000);
+	test('a download the browser never fetches fails the save once its time is up', async () => {
+		const sink = new SwDownloadSink(new MessageChannel().port1, 0);
 
-		await expect(write).rejects.toEqual(
+		await expect(sink.write(new Uint8Array(1))).rejects.toEqual(
 			new EngineError('save-failed', 'the browser never fetched the download')
 		);
 	});
 
 	test('a download the browser fetched in time may take as long as it likes', async () => {
-		vi.useFakeTimers();
-		const { sink, reader } = download();
+		const startWithin = 20;
+		const { sink, reader } = download(startWithin);
 		await sink.write(new Uint8Array(1));
-		await vi.advanceTimersByTimeAsync(60_000);
+		// A timer started after the sink's, with its timeout, runs after it.
+		await new Promise((resolve) => setTimeout(resolve, startWithin));
 		await sink.write(new Uint8Array(1));
 		const drain = sink.drain();
 

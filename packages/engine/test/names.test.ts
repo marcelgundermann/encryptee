@@ -32,7 +32,7 @@ describe('numberedName', () => {
 		expect(numberedName('photo.jpg', 0)).toBe('photo.jpg');
 	});
 
-	test('a later number replaces nothing in the name, it only counts up', () => {
+	test('a number of two digits goes where the first one does', () => {
 		expect(numberedName('photo.jpg', 12)).toBe('photo (12).jpg');
 	});
 });

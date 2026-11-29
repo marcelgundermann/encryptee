@@ -1,30 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { Capabilities } from '../src/capabilities.ts';
 import { preflightIn } from '../src/preflight.ts';
+import { desktop, noPickers } from './helpers.ts';
 
 const GiB = 1024 ** 3;
 
-const desktop: Capabilities = {
-	browser: 'chromium',
-	ios: false,
-	mobile: false,
-	cores: 8,
-	savePicker: true,
-	directoryPicker: true,
-	serviceWorkerDownload: true
-};
+const iphone: Capabilities = { ...noPickers, browser: 'safari', ios: true, mobile: true };
 
-const noPickers = { savePicker: false, directoryPicker: false };
-
-const iphone: Capabilities = {
-	...desktop,
-	...noPickers,
-	browser: 'safari',
-	ios: true,
-	mobile: true
-};
-
-const firefox: Capabilities = { ...desktop, ...noPickers, browser: 'firefox' };
+const firefox: Capabilities = { ...noPickers, browser: 'firefox' };
 
 describe('preflightIn', () => {
 	test('no files need no warning', () => {
@@ -36,7 +19,7 @@ describe('preflightIn', () => {
 	});
 
 	test('a large file streamed to Chromium’s downloads needs no warning either', () => {
-		expect(preflightIn({ ...desktop, ...noPickers }, [10 * GiB])).toEqual([]);
+		expect(preflightIn(noPickers, [10 * GiB])).toEqual([]);
 	});
 
 	test('a file at the size Firefox’s downloads are trusted with needs no warning', () => {

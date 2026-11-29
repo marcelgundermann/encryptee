@@ -57,6 +57,14 @@ const halfway: JobSnapshot = {
 	backend: 'noble'
 };
 
+/** The encrypt job with its first file failed and its second waiting. */
+const firstFailed: JobSnapshot = {
+	...halfway,
+	files: [{ ...a, status: 'failed', error: corrupted, bytesDone: 40, outputSize: 140 }, b],
+	bytesDone: 100,
+	workDone: 100
+};
+
 const checkedA: JobFile = { ...a, name: 'a.age', outputName: 'a' };
 const checkedB: JobFile = { ...b, name: 'b.age', outputName: 'b' };
 
@@ -168,6 +176,20 @@ describe('fileProgress', () => {
 		expect(fileProgress(justStarted, 0, 90)).toEqual(checking);
 	});
 
+	test('progress of the file after a failed one counts on top of all the failed file’s bytes', () => {
+		const next = {
+			...firstFailed,
+			files: [firstFailed.files[0]!, { ...b, status: 'running' as const }]
+		};
+
+		expect(fileProgress(next, 1, 20)).toEqual({
+			...next,
+			files: [firstFailed.files[0], { ...b, status: 'running', bytesDone: 20 }],
+			bytesDone: 120,
+			workDone: 120
+		});
+	});
+
 	test('progress after a checked file opened counts on top of its check', () => {
 		expect(fileProgress(checkedAndOpened, 0, 60)).toEqual({
 			...checkedAndOpened,
@@ -239,14 +261,6 @@ const bothDone: JobSnapshot = {
 	],
 	bytesDone: 150,
 	workDone: 150
-};
-
-/** The encrypt job with its first file failed and its second waiting. */
-const firstFailed: JobSnapshot = {
-	...halfway,
-	files: [{ ...a, status: 'failed', error: corrupted, bytesDone: 40, outputSize: 140 }, b],
-	bytesDone: 100,
-	workDone: 100
 };
 
 describe('jobEnded', () => {

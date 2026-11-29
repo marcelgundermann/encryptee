@@ -2,16 +2,16 @@ import { describe, expect, test } from 'vitest';
 import { checksFirst } from '../src/sinks/sink.ts';
 
 describe('checksFirst', () => {
+	test('a job that decrypts into a streamed download checks each file whole before its output opens', () => {
+		expect(checksFirst('decrypt', 'sw-download')).toBe(true);
+	});
+
 	test.each([
-		['decrypt', 'sw-download', true],
-		['encrypt', 'sw-download', false],
-		['decrypt', 'file', false],
-		['decrypt', 'directory', false],
-		['decrypt', 'memory', false]
-	] as const)(
-		'a job that %ss into %s checks each file whole before its output opens: %s',
-		(mode, output, checks) => {
-			expect(checksFirst(mode, output)).toBe(checks);
-		}
-	);
+		['encrypt', 'sw-download'],
+		['decrypt', 'file'],
+		['decrypt', 'directory'],
+		['decrypt', 'memory']
+	] as const)('a job that %ss into %s opens its output without a check first', (mode, output) => {
+		expect(checksFirst(mode, output)).toBe(false);
+	});
 });

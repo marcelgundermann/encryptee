@@ -1,5 +1,7 @@
-import { startJob, type JobOptions, type JobSnapshot } from '../src/index.ts';
+import type { Capabilities } from '../src/capabilities.ts';
+import type { SerializedError } from '../src/errors.ts';
 import type { DecryptCredentials, EncryptCredentials } from '../src/format/header.ts';
+import { startJob, type JobFile, type JobOptions, type JobSnapshot } from '../src/index.ts';
 
 declare module 'vitest/browser' {
 	interface BrowserCommands {
@@ -34,6 +36,35 @@ export const passphrase = {
 	decrypt: { kind: 'passphrase', passphrase: 'correct horse battery staple' }
 } satisfies { encrypt: EncryptCredentials; decrypt: DecryptCredentials };
 
+/** A key pair made with `age-keygen`. */
+export const PUBLIC_KEY = 'age1j8rvrnrdy3aawhmaqmjecurmflwugqq4nde64m9lx7z8z4ygjseset9shj';
+
+export const PRIVATE_KEY =
+	'AGE-SECRET-KEY-13RDG06E3AL0LUXUP3K6NH75WUEYY2CJDQWMC4MK62R40S42UW37S9MF53Y';
+
+/** Another key pair made with `age-keygen`. */
+export const OTHER_PUBLIC_KEY = 'age16hjhht9gaen6maz7cpztqxyyqua4cpt9ml80zdssw9w8t30v8g8qxj5hwq';
+
+export const OTHER_PRIVATE_KEY =
+	'AGE-SECRET-KEY-1QRDXME3S0WCPDS56X668VXRFY3F0D4ZJ4T6R4Q4QRLMDJ94T36LSV90ZXE';
+
+/** typage's message when no passphrase or private key opens a header. */
+export const NO_IDENTITY_MATCHED = "no identity matched any of the file's recipients";
+
+/** A desktop Chromium with both pickers, its page controlled by the service worker. */
+export const desktop: Capabilities = {
+	browser: 'chromium',
+	ios: false,
+	mobile: false,
+	cores: 8,
+	savePicker: true,
+	directoryPicker: true,
+	serviceWorkerDownload: true
+};
+
+/** That browser without its pickers, so it saves to the downloads. */
+export const noPickers: Capabilities = { ...desktop, savePicker: false, directoryPicker: false };
+
 /** Small batches and a small window so even little files cross batch boundaries. */
 export const SMALL_BATCHES = { workers: 2, batchChunks: 2, window: 3 };
 
@@ -61,6 +92,11 @@ export function concat(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
 	}
 
 	return out;
+}
+
+/** Each file's outcome: its error if it failed, else its status. */
+export function outcomes(files: readonly JobFile[]): Array<JobFile['status'] | SerializedError> {
+	return files.map((f) => (f.status === 'failed' ? f.error : f.status));
 }
 
 export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {

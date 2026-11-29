@@ -6,16 +6,14 @@ import {
 	readKeyFile,
 	validatePublicKeys
 } from '../src/keys/keys.ts';
-import { TEST_LOG_N, thrown } from './helpers.ts';
-
-/** A key pair made with `age-keygen`. */
-const PUBLIC_KEY = 'age1j8rvrnrdy3aawhmaqmjecurmflwugqq4nde64m9lx7z8z4ygjseset9shj';
-const PRIVATE_KEY = 'AGE-SECRET-KEY-13RDG06E3AL0LUXUP3K6NH75WUEYY2CJDQWMC4MK62R40S42UW37S9MF53Y';
-
-const OTHER_PUBLIC_KEY = 'age16hjhht9gaen6maz7cpztqxyyqua4cpt9ml80zdssw9w8t30v8g8qxj5hwq';
-
-const OTHER_PRIVATE_KEY =
-	'AGE-SECRET-KEY-1QRDXME3S0WCPDS56X668VXRFY3F0D4ZJ4T6R4Q4QRLMDJ94T36LSV90ZXE';
+import {
+	OTHER_PRIVATE_KEY,
+	OTHER_PUBLIC_KEY,
+	PRIVATE_KEY,
+	PUBLIC_KEY,
+	TEST_LOG_N,
+	thrown
+} from './helpers.ts';
 
 const KEY_FILE = `# created: 2026-11-28T11:59:36+01:00\n# public key: ${PUBLIC_KEY}\n${PRIVATE_KEY}\n`;
 

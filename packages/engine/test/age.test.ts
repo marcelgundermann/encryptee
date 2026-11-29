@@ -174,7 +174,7 @@ describe('readHeader', () => {
 		expect(await readHeader(read, 3 * MiB)).toEqual({ kind: 'age', header: null });
 	});
 
-	test('a small age file that ends inside its header isn’t read a second time', async () => {
+	test('a small age file that ends inside its header isn’t read again up to 2 MiB', async () => {
 		const { read, reads } = file(encode(HEADER.slice(0, -1)));
 
 		expect(await readHeader(read, 61)).toEqual({ kind: 'age', header: null });

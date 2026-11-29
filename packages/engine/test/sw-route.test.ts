@@ -1,14 +1,10 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import {
 	DOWNLOAD_ROUTE,
 	handleDownloadFetch,
 	handleDownloadMessage
 } from '../src/sinks/sw-route.ts';
 import type { DownloadPortMessage } from '../src/sinks/sw-protocol.ts';
-
-afterEach(() => {
-	vi.useRealTimers();
-});
 
 /** A fetch of `url` as the service worker gets it, and what it was answered with. */
 function fetchOf(url: string) {
@@ -49,7 +45,7 @@ describe('handleDownloadMessage', () => {
 		expect(handleDownloadMessage({ data: announced().message })).toBe(true);
 	});
 
-	test('a keepalive is the download route’s, and only resets the idle timer', () => {
+	test('a keepalive is the download route’s too', () => {
 		expect(handleDownloadMessage({ data: { type: 'encryptee-keepalive' } })).toBe(true);
 	});
 
@@ -110,24 +106,21 @@ describe('handleDownloadFetch', () => {
 		expect(await (await answered[0]!).text()).toBe('hello');
 	});
 
-	test('a fetch of a download never announced is not found after five seconds', async () => {
-		vi.useFakeTimers();
+	test('a fetch of a download never announced is not found once its wait is over', async () => {
 		const { event, answered } = fetchOf(url(crypto.randomUUID()));
-		handleDownloadFetch(event);
-		await vi.advanceTimersByTimeAsync(5000);
+		handleDownloadFetch(event, 0);
 		const response = await answered[0]!;
 
-		expect([response.status, await response.text()]).toEqual([404, 'Download not found']);
+		expect(response.status).toBe(404);
+		expect(await response.text()).toBe('Download not found');
 	});
 
 	test('a download is answered once: a second fetch of it finds nothing', async () => {
 		const download = announced();
 		handleDownloadMessage({ data: download.message });
 		handleDownloadFetch(fetchOf(url(download.id)).event);
-		vi.useFakeTimers();
 		const again = fetchOf(url(download.id));
-		handleDownloadFetch(again.event);
-		await vi.advanceTimersByTimeAsync(5000);
+		handleDownloadFetch(again.event, 0);
 
 		expect((await again.answered[0]!).status).toBe(404);
 	});

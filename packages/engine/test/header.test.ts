@@ -1,15 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import { EngineError } from '../src/errors.ts';
-import { openHeader, sealHeader } from '../src/format/header.ts';
+import { noIdentityMatched, openHeader, sealHeader } from '../src/format/header.ts';
 import { generateKeyPair } from '../src/keys/keys.ts';
-import { passphrase } from './helpers.ts';
-
-/** A key pair made with `age-keygen`. */
-const PUBLIC_KEY = 'age1j8rvrnrdy3aawhmaqmjecurmflwugqq4nde64m9lx7z8z4ygjseset9shj';
-const PRIVATE_KEY = 'AGE-SECRET-KEY-13RDG06E3AL0LUXUP3K6NH75WUEYY2CJDQWMC4MK62R40S42UW37S9MF53Y';
-
-const OTHER_PRIVATE_KEY =
-	'AGE-SECRET-KEY-1QRDXME3S0WCPDS56X668VXRFY3F0D4ZJ4T6R4Q4QRLMDJ94T36LSV90ZXE';
+import {
+	NO_IDENTITY_MATCHED,
+	OTHER_PRIVATE_KEY,
+	PRIVATE_KEY,
+	PUBLIC_KEY,
+	passphrase
+} from './helpers.ts';
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
@@ -70,13 +69,9 @@ describe('openHeader', () => {
 	test('a wrong passphrase doesn’t match', async () => {
 		const { header } = await sealHeader(passphrase.encrypt);
 
-		await expect(
-			openHeader(header, { kind: 'passphrase', passphrase: 'wrong' })
-		).rejects.toMatchObject({
-			name: 'EngineError',
-			code: 'wrong-credentials',
-			message: expect.stringContaining('no identity matched')
-		});
+		await expect(openHeader(header, { kind: 'passphrase', passphrase: 'wrong' })).rejects.toEqual(
+			new EngineError('wrong-credentials', NO_IDENTITY_MATCHED)
+		);
 	});
 
 	test('a wrong private key doesn’t match', async () => {
@@ -84,11 +79,7 @@ describe('openHeader', () => {
 
 		await expect(
 			openHeader(header, { kind: 'private-keys', privateKeys: [OTHER_PRIVATE_KEY] })
-		).rejects.toMatchObject({
-			name: 'EngineError',
-			code: 'wrong-credentials',
-			message: expect.stringContaining('no identity matched')
-		});
+		).rejects.toEqual(new EngineError('wrong-credentials', NO_IDENTITY_MATCHED));
 	});
 
 	test('a header whose MAC was changed is corrupted', async () => {
@@ -97,11 +88,9 @@ describe('openHeader', () => {
 		const mac = text(header).indexOf('\n--- ') + 5;
 		header[mac] = header[mac] === 0x41 ? 0x42 : 0x41;
 
-		await expect(openHeader(header, passphrase.decrypt)).rejects.toMatchObject({
-			name: 'EngineError',
-			code: 'corrupted',
-			message: expect.stringMatching(/^invalid header: /)
-		});
+		await expect(openHeader(header, passphrase.decrypt)).rejects.toEqual(
+			new EngineError('corrupted', 'invalid header: invalid header HMAC')
+		);
 	});
 
 	test('a private key that isn’t one is an invalid key file', async () => {
@@ -110,5 +99,18 @@ describe('openHeader', () => {
 		await expect(
 			openHeader(header, { kind: 'private-keys', privateKeys: ['AGE-SECRET-KEY-1QQQQ'] })
 		).rejects.toEqual(new EngineError('invalid-key-file', 'unrecognized private key'));
+	});
+});
+
+describe('noIdentityMatched', () => {
+	test('typage’s error for a header nothing opened is one', () => {
+		expect(noIdentityMatched(new Error(NO_IDENTITY_MATCHED))).toBe(true);
+	});
+
+	test.each([
+		['another error of typage’s', new Error('invalid header HMAC')],
+		['a thrown value that isn’t an error, with those words', NO_IDENTITY_MATCHED]
+	])('%s isn’t one', (_, cause) => {
+		expect(noIdentityMatched(cause)).toBe(false);
 	});
 });
