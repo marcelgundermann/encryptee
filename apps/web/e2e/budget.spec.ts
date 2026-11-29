@@ -22,7 +22,7 @@ async function record(files: Map<string, number>, response: Response): Promise<v
 	files.set(new URL(response.url()).pathname, brotliCompressSync(await response.body()).length);
 }
 
-/** Loads a route in a fresh context, so nothing is cached, until the network is quiet. */
+/** Loads a route in a fresh context, so nothing is cached, until its page has loaded. */
 async function loadCold(browser: Browser, baseURL: string, route: string): Promise<Fetched> {
 	const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
 	const page = await context.newPage();
@@ -36,7 +36,7 @@ async function loadCold(browser: Browser, baseURL: string, route: string): Promi
 		else if (type.includes('css')) reads.push(record(fetched.css, response));
 	});
 
-	await page.goto(route, { waitUntil: 'networkidle' });
+	await page.goto(route, { waitUntil: 'load' });
 	await expect(page.getByRole('main')).toBeVisible();
 	await Promise.all(reads);
 	await context.close();

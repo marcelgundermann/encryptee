@@ -77,12 +77,16 @@ test.describe('Passphrase', () => {
 		await decrypt.click();
 		await passphrase.press('x');
 		await expect(decrypt).toBeEnabled();
-		// A check that went on would have matched within this time; nothing shows that it stopped.
-		await page.waitForTimeout(2000);
-		await expect(page.getByText('That matches. Now choose where to save.')).toBeHidden();
+		// This check does the same work and starts later, so the one left behind, had it gone on,
+		// would have matched and saved before this one is refused.
+		await decrypt.click();
+		await expect(
+			page.getByText('That doesn’t match. Check the passphrase or key file.')
+		).toBeVisible({ timeout: 30_000 });
 		expect(downloads).toBe(0);
 
-		await passphrase.press('Backspace');
+		// A refused passphrase is selected, so typing replaces it.
+		await passphrase.pressSequentially('right');
 		const decrypted = page.waitForEvent('download');
 		await decrypt.click();
 		expect((await decrypted).suggestedFilename()).toBe('a.txt');
@@ -104,8 +108,14 @@ test.describe('Passphrase', () => {
 		await expect(
 			page.getByRole('paragraph').filter({ hasText: 'This file was changed or is incomplete.' })
 		).toBeVisible();
-		// A download the job started would have been announced by now; nothing shows that none did.
-		await page.waitForTimeout(1000);
-		expect(downloads).toBe(0);
+
+		// A download the changed file's job started would have begun before this one.
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await chooseFile(page, 'notes.txt.age', await passphraseFile(randomBytes(1000), 'right', FAST));
+		await page.getByLabel('Passphrase', { exact: true }).fill('right');
+		const decrypted = page.waitForEvent('download');
+		await page.getByRole('button', { name: 'Decrypt', exact: true }).click();
+		expect((await decrypted).suggestedFilename()).toBe('notes.txt');
+		expect(downloads).toBe(1);
 	});
 });

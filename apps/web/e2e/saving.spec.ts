@@ -50,19 +50,25 @@ test.describe('Saving', () => {
 		const submit = page.getByRole('button', { name: 'Encrypt 1 file' });
 		const passphrase = page.getByRole('radio', { name: 'Passphrase' });
 		const publicKeys = page.getByRole('radio', { name: 'Public keys' });
+		const paste = page.getByLabel('Paste a public key (age1…)');
 
 		await submit.click();
 		await expect.poll(() => picker.evaluate((held) => held.shown)).toBe(1);
 		await publicKeys.check({ force: true });
 		await answerSavePicker(picker, 'broken');
+		// An edit of the paste field keeps an error from starting a job, so one would still show.
+		await paste.fill('a');
+		await expect(paste).toHaveValue('a');
 		await expect(page.getByRole('alert').filter({ hasText: 'Saving failed.' })).toBeHidden();
 
 		await passphrase.check({ force: true });
 		await submit.click();
 		await expect.poll(() => picker.evaluate((held) => held.shown)).toBe(2);
 		await publicKeys.check({ force: true });
-		// A job would replace the card at once, before it writes to the file.
+		// A job would replace the card at once, before it writes to the file, and its paste field with it.
 		await answerSavePicker(picker, 'picked');
+		await paste.fill('b');
+		await expect(paste).toHaveValue('b');
 		await expect(submit).toBeVisible();
 	});
 
@@ -105,9 +111,17 @@ test.describe('Saving', () => {
 		page.on('download', (download) => downloads.push(download));
 		await page.getByRole('button', { name: 'Encrypt 1 file' }).dblclick();
 		await expect(page.getByRole('heading', { name: '1 file encrypted.' })).toBeVisible();
-		// A second job would download its copy right after the first; nothing shows that none did.
-		await page.waitForTimeout(1000);
-		expect(downloads).toHaveLength(1);
+
+		// A second job would download its copy before the next file's.
+		await page.getByRole('button', { name: 'Do another' }).click();
+		await chooseFile(page, 'other.txt', randomBytes(1000));
+		const next = page.waitForEvent('download');
+		await page.getByRole('button', { name: 'Encrypt 1 file' }).click();
+		await next;
+		expect(downloads.map((download) => download.suggestedFilename())).toEqual([
+			'notes.txt.age',
+			'other.txt.age'
+		]);
 		const sealed = await readFile(await downloads[0]!.path());
 		expect(sealed.toString('latin1')).toContain('\n-> X25519 ');
 	});

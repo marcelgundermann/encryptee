@@ -106,19 +106,13 @@ export async function holdSavePicker(page: Page) {
 	});
 }
 
-/** Answers the held save picker, then waits until what the page does with the answer has rendered. */
+/** Answers the held save picker: it breaks, or gives a file. */
 export async function answerSavePicker(
 	picker: Awaited<ReturnType<typeof holdSavePicker>>,
 	outcome: 'broken' | 'picked'
 ): Promise<void> {
-	await picker.evaluate(async (held, answer) => {
+	await picker.evaluate((held, answer) => {
 		if (answer === 'broken') held.answer.reject(new Error('broken'));
 		else held.answer.resolve({});
-
-		await held.answer.promise.catch(() => {});
-
-		for (let frame = 0; frame < 2; frame++) {
-			await new Promise((resolve) => requestAnimationFrame(resolve));
-		}
 	}, outcome);
 }

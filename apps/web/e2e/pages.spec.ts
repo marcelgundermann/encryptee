@@ -48,9 +48,14 @@ test.describe('Content pages', () => {
 			await page.setViewportSize({ width: 800, height: 400 });
 			await page.goto('/security');
 			await expect(page.getByRole('main')).toBeVisible();
-			await page.evaluate(() => window.scrollTo(0, 700));
-			// The router notes the scroll on its event, which comes with the next frame.
-			await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+			// The router notes the scroll as its event goes by, before this listener has it.
+			await page.evaluate(
+				() =>
+					new Promise((resolve) => {
+						addEventListener('scroll', resolve, { once: true });
+						scrollTo(0, 700);
+					})
+			);
 			await leaveAndReturn(page);
 			await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(700);
 		});

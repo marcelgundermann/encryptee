@@ -84,24 +84,24 @@ describe('strings', () => {
 	});
 
 	test.each([
-		['one file', () => strings.selection.encrypt(1), 'Encrypting 1 file'],
-		['several files', () => strings.selection.encrypt(2), 'Encrypting 2 files'],
-		['one more file', () => strings.selection.more(1), 'and 1 more file'],
-		['thousands more files, grouped', () => strings.selection.more(1234), 'and 1,234 more files'],
-		['one file that can’t be used', () => strings.selection.unusable(1), 'Can’t use this file.'],
+		['one file', 'Encrypting 1 file', () => strings.selection.encrypt(1)],
+		['several files', 'Encrypting 2 files', () => strings.selection.encrypt(2)],
+		['one more file', 'and 1 more file', () => strings.selection.more(1)],
+		['thousands more files, grouped', 'and 1,234 more files', () => strings.selection.more(1234)],
+		['one file that can’t be used', 'Can’t use this file.', () => strings.selection.unusable(1)],
 		[
 			'several files that can’t be used',
-			() => strings.selection.unusable(2),
-			'Can’t use these files.'
+			'Can’t use these files.',
+			() => strings.selection.unusable(2)
 		],
 		[
 			'saving one file',
-			() => strings.encrypt.savePicker(1),
-			'You’ll choose where to save it next.'
+			'You’ll choose where to save it next.',
+			() => strings.encrypt.savePicker(1)
 		],
-		['saving several files', () => strings.encrypt.savePicker(2), 'You’ll choose a folder next.'],
-		['some of the files done', () => strings.done.partial.decrypt(1, 3), '1 of 3 files decrypted.']
-	])('the text for %s reads as it should', (_, text, expected) => {
+		['saving several files', 'You’ll choose a folder next.', () => strings.encrypt.savePicker(2)],
+		['some of the files done', '1 of 3 files decrypted.', () => strings.done.partial.decrypt(1, 3)]
+	])('the text for %s reads “%s”', (_, expected, text) => {
 		expect(text()).toBe(expected);
 	});
 });
