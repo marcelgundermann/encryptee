@@ -25,7 +25,7 @@ export const strings = {
 	drop: {
 		title: 'Drop files.',
 		titleTouch: 'Choose files.',
-		subtitle: 'Encrypted in this browser, or decrypted if they already are.',
+		subtitle: 'Encrypt or decrypt any file.',
 		facts: 'Nothing leaves this device · Opens with the age tool · Works offline',
 		choose: 'Choose files',
 		release: 'Release to add.'
